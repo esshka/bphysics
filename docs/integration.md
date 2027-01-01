@@ -56,6 +56,19 @@ The sluice uses a **compressible game fluid**. Density at rest is 1,000 kg/m³, 
 
 [System.reset](../pkg/bphysics-gpu/system.blood) drains and discards old receipts and restores the cached initial water. Restore the external rigid scene and application state separately, retaining the same body IDs. The demo reconstructs its world in the original order. A change of IDs, shape topology or material requires a new system. The system checks body validity at the beginning of each tick. Close or reset the session after a submission error.
 
+## Rock that changes
+
+Open the system with a field from `mpm.Field.live`. After a dig, hand the blocks that changed to the system between two ticks. Lengths are in cells of the grid.
+
+```blood
+let blocks = field.update(lo, hi, rock)?
+system.patch_terrain(field, blocks)?
+```
+
+`System.restart` puts other water on another live field of the same plan. Shaders and buffers stay. Put the bodies in their places first.
+
+The sides and the bottom of the grid are walls. With `Options { drain: true }` a particle that comes within `DRAIN_CELLS` of them leaves for good and waits at `DRAIN_PARK`, still and out of the way. Put particles there from the start to keep them for a later restart. A renderer should skip them. A drain excludes the return pump.
+
 ## Geometry and limits
 
 `Collider` is a local box with optional rounding radius. Three positive half-extents give a box. With a positive radius, an all-zero core gives a sphere and one nonzero half-extent gives a capsule. Orient all three using `local.q`. Up to 64 proxies may be registered in one session. Meshes can be approximated with compound proxies or baked as a static SDF.

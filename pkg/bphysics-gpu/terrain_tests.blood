@@ -1,0 +1,62 @@
+namespace bphysics_gpu
+
+// A floor at 10.3 cells, and a shaft of 4 cells through it down to the drain.
+@derive(Copy) priv struct Floor { shaft: bool }
+
+impl mpm.Rock for Floor {
+    fn distance(f: Floor, x: f32, y: f32, z: f32) -> f32 {
+        let ground = y - 10.3
+        if !f.shaft { return ground }
+        std.f32.max(ground, 4.0 - ((x - 16.0) * (x - 16.0) + (z - 16.0) * (z - 16.0)).sqrt())
+    }
+}
+
+priv fn parked(all: [mpm.Particle]) -> u64 {
+    let n = 0u64
+    for p in all { if p.x == DRAIN_PARK && p.y == DRAIN_PARK && p.z == DRAIN_PARK { n += 1 } }
+    n
+}
+
+@tag("gpu")
+test "water leaves through a shaft dug under it, and a restart is a new run" {
+    provide { std.Unsafe, std.tasks.PoolTasks } { provide { bgpu.Gpu, std.Log.Null } {
+        let instance = bgpu.Instance.new()
+        defer instance.close()
+        let adapter = instance.request_adapter(power_preference: .HighPerformance)?
+        defer adapter.close()
+        let d = adapter.request_device()?
+        defer d.close()
+        d.keep_errors()
+        let water = bphysics.Water { side: 32, particles: 4096, reference_volume: 1.728 }
+        let l = bphysics.Liquid.new(water, .Fixed)?
+        let w = bbox3d.World.new(bbox3d.WorldDef { gravity: bbox3d.Vec3.ZERO })?
+        // A system wants a body. This one stays above the water.
+        let id = w.create_body(bbox3d.BodyDef { position: l.to_world(bbox3d.Vec3.new(16.0, 27.0, 16.0)) })?
+        let lid = bphysics.Collider { body: id, half: bbox3d.Vec3.splat(water.cell_m) }
+        let start: Vec<mpm.Particle> = []
+        for i in 0..4096u32 {
+            let at = bbox3d.Vec3.new(12.0 + 0.5 * (i % 16).to_f32(), 11.5 + 0.5 * (i / 16 % 16).to_f32(), 12.0 + 0.5 * (i / 256).to_f32())
+            start.push(l.particle(l.to_world(at)))
+        }
+        let field = mpm.Field.live(l.plan(), Floor { shaft: false })?
+        let s = System.open(d, l, start, .Some(field), [lid], Options { drain: true })?
+        defer s.close()
+        for _ in 0..20u32 { s.advance(mut w)? }
+        let first = s.snapshot()?
+        assert parked(first) == 0
+
+        let bricks = field.update([12.0, 0.0, 12.0], [20.0, 11.0, 20.0], Floor { shaft: true })?
+        s.patch_terrain(field, bricks)?
+        for _ in 0..120u32 { s.advance(mut w)? }
+        assert parked(s.snapshot()?) > 1000
+
+        let _ = field.update([12.0, 0.0, 12.0], [20.0, 11.0, 20.0], Floor { shaft: false })?
+        s.restart(start, field)?
+        assert s.ticks() == 0
+        for _ in 0..20u32 { s.advance(mut w)? }
+        let again = s.snapshot()?
+        for i in 0..first.len() {
+            assert again[i].x == first[i].x && again[i].y == first[i].y && again[i].z == first[i].z
+        }
+    } }
+}
