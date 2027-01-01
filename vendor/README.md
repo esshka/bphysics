@@ -1,6 +1,6 @@
 # Vendored sources
 
-- [bcompute](https://github.com/esshka/bcompute) is a Git submodule at v0.1.0. It supplies bcompute,
+- [bcompute](https://github.com/esshka/bcompute) is a Git submodule at v0.2.0. It supplies bcompute,
   bcompute-gpu, mpm and mpm-gpu, and the [bgpu and bnaga sources](bcompute/vendor/README.md) they share.
   Change mpm there, tag a release, then move the submodule to the tag.
 - bbox3d is the runtime of [Joseluk/bbox3d](https://github.com/Joseluk/bbox3d/tree/16ed1bce7accd2f0bc38b3532af1faf3930b14ff/pkg/bbox3d)
