@@ -5,6 +5,12 @@ All notable changes for users of the packages in `pkg/`. They share one version.
 Versions follow [SemVer](https://semver.org). While the major version is 0, a breaking change
 raises the minor number and everything else raises the patch number.
 
+## [0.2.1] - 2027-01-01
+
+### Changed
+
+- bcompute is at 0.2.1. Drivers can no longer fuse float operations on Vulkan, so the last bits of results there differ from 0.2.0.
+
 ## [0.2.0] - 2027-01-01
 
 ### Added
