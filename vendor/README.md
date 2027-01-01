@@ -8,6 +8,7 @@
   [third-party notices](bbox3d/THIRD-PARTY-NOTICES.md).
 
 [site/live/bgpu.js](../site/live/bgpu.js) and [site/live/web.js](../site/live/web.js) are
-`bgpu-hal/web/bgpu.js` and `bgpu-window/web.js` of the same bgpu revision, unchanged.
+`bgpu-hal/web/bgpu.js` of the same bgpu revision and `bgpu-window/web.js` of bcompute, both unchanged.
+Copy `web.js` again when the submodule moves, because a module only starts with the one that it was built with.
 
 After a clone without `--recurse-submodules`, run `git submodule update --init`.

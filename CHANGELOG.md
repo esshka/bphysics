@@ -5,6 +5,14 @@ All notable changes for users of the packages in `pkg/`. They share one version.
 Versions follow [SemVer](https://semver.org). While the major version is 0, a breaking change
 raises the minor number and everything else raises the patch number.
 
+## [Unreleased]
+
+### Added
+
+- `System.patch_terrain` changes the static rock between two ticks. It takes a field from `mpm.Field.live` and the blocks from `Field.update`.
+- `System.restart` starts again with other water on other rock, without compiling a shader.
+- `Options { drain: true }` lets water leave for good at the sides and the bottom of the grid. It excludes a return path.
+
 ## [0.1.0] - 2027-01-01
 
 First tagged release of `bphysics` and `bphysics_gpu`.
