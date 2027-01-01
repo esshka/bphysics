@@ -29,6 +29,11 @@ The sluice demo lets you change the gate opening, disconnect the generator and s
 
 ## Quick start
 
+> [!IMPORTANT]
+> **Clone with `--recurse-submodules`.** bcompute is a Git submodule, and nothing builds without it. In an existing clone, run `git submodule update --init`.
+>
+> **`blood pkg add` does not work for bphysics.** To use it in your project, [add it as a submodule](#use-the-packages).
+
 Try the [live sluice](https://esshka.github.io/bphysics/live/) without installing anything. It is the same program compiled to WebAssembly and needs WebGPU in Chrome or Edge 137, Firefox 153, Safari 27 or newer.
 
 To run it natively, install [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30), a compatible Clang and Make. Runtime dependencies are [vendored](vendor/README.md), with bcompute as a Git submodule.
@@ -133,7 +138,7 @@ The API uses metres, seconds and kilograms. Call `System.advance` once per tick.
 
 ## Use the packages
 
-The packages share one [SemVer](CHANGELOG.md) version. They reach the graphics drivers through bgpu. Blood refuses that access to fetched packages, so add the repository to your workspace as a submodule instead of using `blood pkg add`. It brings bbox3d and [bcompute](https://github.com/esshka/bcompute) with it.
+The packages share one [SemVer](CHANGELOG.md) version. They reach the graphics drivers through bgpu. Blood refuses that access to fetched packages, so add the repository to your workspace as a submodule. It brings bbox3d and [bcompute](https://github.com/esshka/bcompute) with it.
 
 ```sh
 git submodule add https://github.com/esshka/bphysics vendor/bphysics
