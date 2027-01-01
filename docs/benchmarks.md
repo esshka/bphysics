@@ -1,5 +1,7 @@
 # Sluice measurements
 
+The first three sections describe an Apple M1 Max. Results for an [RTX 4080 SUPER](#rtx-4080-super) and a [comparison with other engines](#comparison-with-other-engines) follow.
+
 Apple M1 Max, Metal, macOS 27.2.1 arm64. Blood 0.0.30 (#76630ce8), Apple Clang 21.0.0, release mode. Application revision `6934ff3`. The target is one complete physical tick and one draw every 16.67 ms.
 
 The default scene contains exactly 1,000,000 live samples on a 112³ grid, 12 moving proxies on two bodies, a free revolute joint, generator load and a metered return pump. The gate opens to 75% starting at tick 45. Each frame of the offscreen benchmark advances 1/60 s with four fluid substeps, advances bbox3d, processes delayed reactions, updates the dashboard and draws the scene. The 4³ transfer tiles use 32 lanes and regroup indices every six fluid substeps.
@@ -46,6 +48,55 @@ Each [control run](measurements/controls.txt) starts from rest and advances eigh
 
 The control traces and circulation run use the same physical parameters and solver as the English release. The long run predates the final display and text changes. The figures describe this machine and scene. They are not a guarantee for other devices or a calibration against a physical turbine.
 
+## RTX 4080 SUPER
+
+January 1, 2027. Windows 11, driver 621.47, Vulkan, Blood 0.0.30, release mode. Same scene and procedure as the [full frame](#full-frame-without-vsync) runs above.
+
+| Render size and run | Frames | Wall ms/frame | FPS | GPU interval p95, ms | Within 16.67 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1600 × 900, run 1 | 840 | 1.837 | 544.30 | 1.981 | 839/839 |
+| 1600 × 900, run 2 | 840 | 1.838 | 543.98 | 1.980 | 839/839 |
+| 1600 × 900, run 3 | 840 | 1.839 | 543.92 | 1.982 | 839/839 |
+| 1600 × 900, steady flow | 480 | 1.856 | 538.66 | 1.985 | 479/479 |
+| 1920 × 1080 | 840 | 1.901 | 525.93 | 2.051 | 839/839 |
+
+Physics takes 1.12 ms of GPU time per tick and the water, shadows and instruments 0.64 ms. See the [raw measurements](measurements/full-frame-rtx4080s.txt).
+
+The vendored bcompute now picks its `packed` transfers on NVIDIA with Vulkan. The previous snapshot used plain atomics there and took 10.69 ms per frame, or 93.55 FPS, in a single run. Physics alone without the pump went from 12.1 to 1.12 ms per tick. The flow stays the same within rounding. Over eight seconds without the pump the peak went from 19.662 to 19.645 rpm and the samples beyond the lip from 811,189 to 811,173. The Metal default did not change. Forced on this GPU, it printed identical traces with both snapshots for 240 ticks. We have not repeated the M1 Max runs.
+
+## Comparison with other engines
+
+The sluice without the return pump, physics only, on the RTX 4080 SUPER. The [ports](../bench) rebuild the scene from the constants of the demo: reservoir, static bed, prescribed gate and the ten-blade wheel on a free hinge with the same mass, inertia, generator load and damping. Each tick advances 1/60 s. Times are wall clock over 480 ticks including Python, submission and a final synchronization, without compilation. Each cell is the median of three interleaved runs in new processes.
+
+| Engine | Method and setting | 250,000, ms/tick | 1,000,000, ms/tick | Times real time at 1M |
+| --- | --- | ---: | ---: | ---: |
+| **bphysics** | explicit MLS-MPM, 4 steps | **0.451** | **1.120** | 14.9 |
+| Genesis World 1.8.0 | explicit MLS-MPM, 4 steps | 5.193 | 13.347 | 1.25 |
+| PhysX, ovphysx 0.8.1 | position-based fluid, 4 iterations | 3.358 | 10.972 | 1.52 |
+| PhysX, ovphysx 0.8.1 | position-based fluid, 16 iterations | 5.308 | 22.973 | 0.73 |
+| Newton 1.9.0 | implicit MPM, 1 step | 32.373 | 58.109 | 0.29 |
+| Newton 1.9.0 | implicit MPM, 2 steps | 48.271 | 86.867 | 0.19 |
+
+At one million particles bphysics took 1/12 of the time of Genesis, 1/10 to 1/21 of PhysX and 1/52 to 1/78 of Newton. Repeated runs of one engine differed by less than 4%. See the [raw timings](measurements/engines-rtx4080s.txt).
+
+What the wheel did, from the last of the three runs:
+
+| Engine at 1M | Peak rpm | Turns in 8 s | rpm at 3 s | rpm at 5 s | rpm at 8 s | Samples beyond the lip |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| bphysics | 19.6 | 1.13 | 16.4 | 16.3 | −1.4 | 811,173 |
+| Genesis | 20.6 | 0.87 | 18.3 | 11.2 | −4.6 | 847,782 |
+| PhysX, 4 iterations | 6.0 | −0.03 | 3.6 | 1.0 | −6.0 | 714,588 |
+| PhysX, 16 iterations | 10.7 | 0.40 | 10.0 | 5.4 | −4.4 | 773,024 |
+| Newton, 1 step | 15.7 | 0.74 | 12.8 | 12.5 | −3.7 | 787,395 |
+| Newton, 2 steps | 16.9 | 0.78 | 13.3 | 13.9 | −2.2 | 790,555 |
+
+- **Genesis is the closest match.** It runs the same method with the same step, spacing, bulk modulus and quadratic stencil. Its pressure law and contact zone differ. It warns that the step exceeds its recommended 3 ms at this spacing, which would take six steps instead of four.
+- **PhysX is a different fluid model.** Its cost follows the number of density iterations. Four run faster but turn the wheel much less than 16, the default of its USD schema. The GPU solver applies the largest count in the scene to everything, so the port sets it on the bodies as well. PhysX copies the state to the CPU on every step because it cannot move the gate otherwise. On the closed gate this cost about 5%.
+- **Newton solves an implicit system** meant for stiff and granular material and much larger steps. The settings follow its water example, except for a cap of eight contacts per cell that allows CUDA graph capture. The wheel runs in MuJoCo Warp. Peak speed fell from 16.9 to 10.6 rpm at 250,000 particles, so this resolution is too coarse for it.
+- **There is no reference solution.** The table shows that the scenes are comparable, not which engine is right. All solvers let some water compress, and bphysics bounds velocity and volume for stability.
+- **bphysics applies the water's impulses two ticks late.** Genesis couples within the step. bphysics handles one liquid and up to 64 convex proxies. The other engines cover far more materials, shapes and joints.
+- We wrote the ports and did not ask the projects to review them. Someone who knows an engine well may find faster settings.
+
 ## Reproduce
 
 ```sh
@@ -62,4 +113,15 @@ make audit TICKS=480
 ./build/sluice --diagnose --frames 2400
 ```
 
-For the focused checks, `make test` verifies the SI clock and mass and an off-centre impact on a free body. The latter checks a 3 kg water sample's horizontal impulse to 0.02 N·s, angular impulse to 0.03 N·m·s, delayed delivery and the removal of pending impulses on reset.
+The comparison needs a separate Python 3.12 environment for each engine. `bench/run.py` itself has no dependencies and skips engines without an interpreter.
+
+```sh
+uv venv --python 3.12 build/genesis && uv pip install --python build/genesis torch --index-url https://download.pytorch.org/whl/cu128
+uv pip install --python build/genesis genesis-world==1.8.0
+uv venv --python 3.12 build/newton && uv pip install --python build/newton "newton[examples]==1.9.0"
+uv venv --python 3.12 build/physx && uv pip install --python build/physx ovphysx==0.8.1.45833638316 physx-usd-schemas newton-usd-schemas numpy
+# On Windows the interpreters are build/<engine>/Scripts/python.exe
+python bench/run.py --genesis build/genesis/bin/python --newton build/newton/bin/python --physx build/physx/bin/python
+```
+
+For the focused checks, `make test` verifies the SI clock and mass, an off-centre impact on a free body and the particle IDs that a custom transfer receives. The impact test checks a 3 kg water sample's horizontal impulse to 0.02 N·s, angular impulse to 0.03 N·m·s, delayed delivery and the removal of pending impulses on reset.

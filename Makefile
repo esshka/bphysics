@@ -24,7 +24,7 @@ check:
 	$(BLOOD) lint pkg apps
 
 test:
-	$(BLOOD) test pkg/bphysics/units_tests.blood pkg/bphysics-gpu/contact_tests.blood --release
+	$(BLOOD) test pkg/bphysics/units_tests.blood pkg/bphysics-gpu/contact_tests.blood pkg/bphysics-gpu/transfer_tests.blood --release
 
 bench: all
 	./build/sluice --benchmark --frames $(TICKS) --width $(WIDTH) --height $(HEIGHT) $(ARGS)

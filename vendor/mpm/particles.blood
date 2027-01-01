@@ -34,7 +34,7 @@ pub fn Plan.pack(p: Plan, particles: [Particle]) -> Vec<f32> fails { Invalid } {
         data.push(a.vx)
         data.push(a.vy)
         data.push(a.vz)
-        data.push(0.0)
+        data.push(if p.moves_records() { encode_id(i) } else { 0.0 })
     }
     data
 }

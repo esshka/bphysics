@@ -108,6 +108,15 @@ pub fn Kernel.int_element(mut k: Kernel, v: IVec4, index: u32) -> I32 {
     I32 { node: emit(mut k, .AccessIndex { base, index }) }
 }
 
+pub fn Kernel.subgroup_min_u(mut k: Kernel, x: U32) -> U32 {
+    assert k.stage is .Compute && k.depth == 0 && !k.can_exit
+    let argument = id(k, x.node)
+    let ty = k.module.types.insert(.None, .Scalar(bnaga.U32), bnaga.Span {})
+    let node = leaf(mut k, .SubgroupOperationResult { ty })
+    put(mut k, .SubgroupCollective { op: .Min, collective_op: .Reduce, argument, result: node.id })
+    U32 { node }
+}
+
 /// Every lane participates. The result is shared within a subgroup only.
 pub fn Kernel.subgroup_min3(mut k: Kernel, v: Vec3) -> Vec3 {
     assert k.stage is .Compute && k.depth == 0 && !k.can_exit

@@ -1,0 +1,40 @@
+---- 1600x900 run 1
+NVIDIA GeForce RTX 4080 SUPER  1000000 particles  112^3  4 x 1/240 s  reaction lag 2 ticks  feedback true
+water 152207.125 kg  0.150 m/cell  12.000 m/s/axis  MPM dt 0.041666668  fixed scale 256.0
+rotor 23769.629 kg  inertia 46969.527 kg m^2  generator true  pump true  target 75%  delay 45 ticks
+1600x900  840 offscreen ticks + draws  preroll 0  wall 1.837 ms/frame  544.30 fps
+GPU mean compute 1.122 ms  render 0.643 ms  latency 1.802 ms
+GPU completion interval median 1.901 ms  p95 1.981 ms  within 16.67 ms 839/839
+peak 26.087 rpm  4.309 turns  extracted 1000.689 kJ
+---- 1600x900 run 2
+NVIDIA GeForce RTX 4080 SUPER  1000000 particles  112^3  4 x 1/240 s  reaction lag 2 ticks  feedback true
+water 152207.125 kg  0.150 m/cell  12.000 m/s/axis  MPM dt 0.041666668  fixed scale 256.0
+rotor 23769.629 kg  inertia 46969.527 kg m^2  generator true  pump true  target 75%  delay 45 ticks
+1600x900  840 offscreen ticks + draws  preroll 0  wall 1.838 ms/frame  543.98 fps
+GPU mean compute 1.122 ms  render 0.643 ms  latency 1.803 ms
+GPU completion interval median 1.901 ms  p95 1.980 ms  within 16.67 ms 839/839
+peak 26.087 rpm  4.309 turns  extracted 1000.689 kJ
+---- 1600x900 run 3
+NVIDIA GeForce RTX 4080 SUPER  1000000 particles  112^3  4 x 1/240 s  reaction lag 2 ticks  feedback true
+water 152207.125 kg  0.150 m/cell  12.000 m/s/axis  MPM dt 0.041666668  fixed scale 256.0
+rotor 23769.629 kg  inertia 46969.527 kg m^2  generator true  pump true  target 75%  delay 45 ticks
+1600x900  840 offscreen ticks + draws  preroll 0  wall 1.839 ms/frame  543.92 fps
+GPU mean compute 1.122 ms  render 0.643 ms  latency 1.804 ms
+GPU completion interval median 1.901 ms  p95 1.982 ms  within 16.67 ms 839/839
+peak 26.087 rpm  4.309 turns  extracted 1000.689 kJ
+---- 1600x900 after 8s
+NVIDIA GeForce RTX 4080 SUPER  1000000 particles  112^3  4 x 1/240 s  reaction lag 2 ticks  feedback true
+water 152207.125 kg  0.150 m/cell  12.000 m/s/axis  MPM dt 0.041666668  fixed scale 256.0
+rotor 23769.629 kg  inertia 46969.527 kg m^2  generator true  pump true  target 75%  delay 45 ticks
+1600x900  480 offscreen ticks + draws  preroll 480  wall 1.856 ms/frame  538.66 fps
+GPU mean compute 1.139 ms  render 0.644 ms  latency 1.821 ms
+GPU completion interval median 1.911 ms  p95 1.985 ms  within 16.67 ms 479/479
+peak 26.719 rpm  3.187 turns  extracted 804.512 kJ
+---- 1920x1080
+NVIDIA GeForce RTX 4080 SUPER  1000000 particles  112^3  4 x 1/240 s  reaction lag 2 ticks  feedback true
+water 152207.125 kg  0.150 m/cell  12.000 m/s/axis  MPM dt 0.041666668  fixed scale 256.0
+rotor 23769.629 kg  inertia 46969.527 kg m^2  generator true  pump true  target 75%  delay 45 ticks
+1920x1080  840 offscreen ticks + draws  preroll 0  wall 1.901 ms/frame  525.93 fps
+GPU mean compute 1.131 ms  render 0.700 ms  latency 1.869 ms
+GPU completion interval median 1.946 ms  p95 2.051 ms  within 16.67 ms 839/839
+peak 26.087 rpm  4.309 turns  extracted 1000.689 kJ

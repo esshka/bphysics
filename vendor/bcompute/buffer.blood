@@ -163,6 +163,9 @@ pub fn Kernel.counter(mut k: Kernel, name: str, len: u32) -> AtomicU {
 pub fn Kernel.atomic_add_u(mut k: Kernel, b: AtomicU, i: U32, value: U32) {
     add_at(mut k, b.base, i, value.node)
 }
+pub fn Kernel.atomic_store_u(mut k: Kernel, b: AtomicU, i: U32, value: U32) {
+    write_at(mut k, b.base, i, value.node)
+}
 /// Return the old value and increment atomically. The result becomes
 /// available at this statement, not through a separate Emit.
 pub fn Kernel.fetch_add(mut k: Kernel, b: AtomicU, i: U32, x: U32) -> U32 {

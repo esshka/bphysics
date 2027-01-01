@@ -38,7 +38,7 @@ make all
 
 The default scene starts with 1,000,000 particles. After 0.75 seconds the gate starts opening to 75%. Press **B** to disconnect the generator, then **G** to close the gate and watch the wheel coast.
 
-On macOS, `make mac-app` builds `build/bphysics.app`. The app is signed ad hoc for local use and has no Apple notarization. `make bundle` creates a ZIP in `out/`. We measured the demo on Apple M1 Max with Metal.
+On macOS, `make mac-app` builds `build/bphysics.app`. The app is signed ad hoc for local use and has no Apple notarization. `make bundle` creates a ZIP in `out/`. We measured the demo on Apple M1 Max with Metal and on an RTX 4080 SUPER with Vulkan.
 
 | Control | Action |
 |---|---|
@@ -51,7 +51,17 @@ On macOS, `make mac-app` builds `build/bphysics.app`. The app is signed ad hoc f
 
 ## Performance
 
-**Apple M1 Max · Metal · 1,000,000 particles · 112³ grid · 4 × 1/240 s per tick**
+**1,000,000 particles · 112³ grid · 4 × 1/240 s per tick**
+
+RTX 4080 SUPER · Vulkan · Windows 11
+
+| Offscreen run | Time per frame | GPU interval p95 | Throughput |
+|---|---:|---:|---:|
+| 1600 × 900 | 1.84 ms | 1.98 ms | 543.98 FPS |
+| 1600 × 900 after 8 s of flow | 1.86 ms | 1.99 ms | 538.66 FPS |
+| 1920 × 1080 | 1.90 ms | 2.05 ms | 525.93 FPS |
+
+Apple M1 Max · Metal
 
 | Offscreen run | Time per frame | GPU interval p95 | Throughput |
 |---|---:|---:|---:|
@@ -62,6 +72,21 @@ On macOS, `make mac-app` builds `build/bphysics.app`. The app is signed ad hoc f
 Each frame includes the rigid world, four fluid substeps, two-way contact, water rendering, shadows and instruments. The first row reports the median of three runs for each column. The remaining rows are single runs. GPU intervals measure time between consecutive render completions.
 
 The windowed run displayed **59.62 new simulation frames/s** at 1600 × 900. On high-refresh displays the renderer reuses filtered textures between simulation ticks. See [timings, outliers and raw measurements](docs/benchmarks.md).
+
+### Next to other engines
+
+The same sluice without the return pump on the RTX 4080 SUPER, physics only, in milliseconds per 1/60 s tick. Lower is better.
+
+| Engine | Method | 250,000 | 1,000,000 | Peak wheel speed at 1M |
+|---|---|---:|---:|---:|
+| **bphysics** | explicit MLS-MPM | **0.45** | **1.12** | 19.6 rpm |
+| Genesis World 1.8.0 | explicit MLS-MPM | 5.19 | 13.35 | 20.6 rpm |
+| PhysX (ovphysx 0.8.1), 4 iterations | position-based fluid | 3.36 | 10.97 | 6.0 rpm |
+| PhysX (ovphysx 0.8.1), 16 iterations | position-based fluid | 5.31 | 22.97 | 10.7 rpm |
+| Newton 1.9.0, 1 step per tick | implicit MPM | 32.37 | 58.11 | 15.7 rpm |
+| Newton 1.9.0, 2 steps per tick | implicit MPM | 48.27 | 86.87 | 16.9 rpm |
+
+Genesis uses the same method, step and grid spacing. PhysX and Newton solve the water differently. We wrote the three ports, and no run is a reference for the true wheel speed. See [the scene, settings and limits](docs/benchmarks.md#comparison-with-other-engines).
 
 ## Compare the runs
 
@@ -116,7 +141,7 @@ The API uses metres, seconds and kilograms. Call `System.advance` once per tick.
 ## Verification and limits
 
 - `make check` checks the workspace and lints the first-party code.
-- `make test` checks SI conversion and an off-centre GPU impact, including reset and delayed impulse delivery.
+- `make test` checks SI conversion, an off-centre GPU impact, including reset and delayed impulse delivery, and particle IDs under record sorting.
 - The coupling currently supports water and up to 64 collider proxies per session. The static field is baked. The default reaction delay is two ticks, about 33 ms.
 - Water uses a reduced bulk modulus. Relative volume is bounded to 0.5–1.5 and velocity components to ±12 m/s. See [physical assumptions and limits](docs/integration.md#geometry-and-limits).
 

@@ -64,6 +64,12 @@ thead th, .note {color: var(--muted); font-size: 13px}
 th:first-child {text-align: left}
 tbody th {color: var(--cyan)}
 .note {margin: 14px 0 0}
+table + table {margin-top: 32px}
+.bars th {width: 8.5em; font-weight: 550; color: inherit}
+.bars td {display: flex; align-items: center; gap: 12px}
+.bar {height: 20px; width: calc((100% - 7em) * var(--size)); min-width: 2px; border-radius: 0 4px 4px 0; background: #5b6d86}
+.ours th, .ours b {color: var(--cyan)}
+.ours .bar {background: var(--cyan)}
 pre {background: #101a28; padding: 24px; border-radius: 12px; white-space: pre-wrap; font: 15px/1.75 var(--mono); margin: 0}
 em {color: var(--muted); font-style: normal}
 kbd {padding: 2px 5px; border: 1px solid var(--line); border-radius: 4px}

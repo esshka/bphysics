@@ -2,9 +2,8 @@ namespace mpm
 
 // The driver's generic zeroing loop runs on lane zero. Stripe the stores
 // across all lanes and reuse the barrier that publishes the anchor.
-priv fn clear_tile(mut k: bcompute.Kernel, local: bcompute.AtomicI, lane: bcompute.U32, width: u32, nodes: u32) {
+priv fn clear_words(mut k: bcompute.Kernel, local: bcompute.AtomicI, lane: bcompute.U32, width: u32, words: u32) {
     let zero = k.i(0)
-    let words = 4 * nodes
     for j in 0..(words / width) {
         let at = offset(mut k, lane, j * width)
         k.atomic_store(local, at, zero)
@@ -104,7 +103,7 @@ priv fn tiled(mut k: bcompute.Kernel, plan: Plan, p: Deposit, i: bcompute.U32, g
     let nodes = edge * edge * edge
     let local = k.shared_accumulator("tile", 4 * nodes)
     let lane = k.local_lane()
-    clear_tile(mut k, local, lane, plan.opt.lanes, nodes)
+    clear_words(mut k, local, lane, plan.opt.lanes, 4 * nodes)
     let s = p.stencil
     let count = k.u(plan.opt.particles)
     let active = k.less(i, count)

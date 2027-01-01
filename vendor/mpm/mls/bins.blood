@@ -7,12 +7,57 @@ priv const SCAN: u32 = 256
 // lets a 32-lane group cross bin boundaries without necessarily spilling.
 priv const PARENT: u32 = 4
 
+/// Whether transfer lanes find their particles through the sorted IDs.
+pub fn Plan.reads_order(p: Plan) -> bool { p.opt.rebin > 0 && !p.moves_records() }
+
 priv fn parent_side(side: u32) -> u32 { (side + PARENT - 1) / PARENT }
 
 pub fn Plan.bins(p: Plan) -> u32 {
     let dim = parent_side(p.opt.side)
-    let count = 8 * dim * dim * dim
+    let count = p.siblings() * dim * dim * dim
     ((count + SCAN - 1) / SCAN) * SCAN
+}
+
+// Bins per parent. Packed plans sort by single cells instead of 2^3 cells.
+priv fn Plan.siblings(p: Plan) -> u32 { if p.opt.accumulation is .Packed { 64 } else { 8 } }
+
+// Position along a Hilbert curve through 4^3 cells. It enters at the origin
+// and leaves at the far end of X, next to the entry of the following parent.
+// Consecutive particles thus stay compact even where a group crosses cells.
+// Skilling's transform for two bits per axis.
+priv fn hilbert(mut k: bcompute.Kernel, x: bcompute.U32, y: bcompute.U32, z: bcompute.U32) -> bcompute.U32 {
+    let zero = k.u(0)
+    let one = k.u(1)
+    let two = k.u(2)
+    let axes = [x, y, z]
+    for i in 0..3u64 {
+        let high = k.at_least(axes[i], two)
+        let both = k.bit_xor_u(axes[0], axes[i])
+        let differ = k.remainder(both, two)
+        let flip = k.choose_u(high, one, differ)
+        let own = k.choose_u(high, zero, differ)
+        // Axis zero never differs from itself, so only the flip applies.
+        let first = k.bit_xor_u(axes[0], flip)
+        if i > 0 { axes[i] = k.bit_xor_u(axes[i], own) }
+        axes[0] = first
+    }
+    axes[1] = k.bit_xor_u(axes[1], axes[0])
+    axes[2] = k.bit_xor_u(axes[2], axes[1])
+    let odd = k.at_least(axes[2], two)
+    let turn = k.choose_u(odd, one, zero)
+    let rank = zero
+    let low = zero
+    for i in 0..3u64 {
+        let a = k.bit_xor_u(axes[i], turn)
+        let upper = k.quotient(a, two)
+        let lower = k.remainder(a, two)
+        rank = scaled(mut k, rank, 2)
+        rank = k.plus(rank, upper)
+        low = scaled(mut k, low, 2)
+        low = k.plus(low, lower)
+    }
+    let base = scaled(mut k, rank, 8)
+    k.plus(base, low)
 }
 
 priv fn bin_index(mut k: bcompute.Kernel, p: Plan, src: bcompute.Read4, i: bcompute.U32) -> bcompute.U32 {
@@ -23,6 +68,25 @@ priv fn bin_index(mut k: bcompute.Kernel, p: Plan, src: bcompute.Read4, i: bcomp
     let half = k.f(0.5)
     let bias = k.splat3(half)
     let shifted = k.sub3(pos, bias)
+    if p.siblings() == 64 {
+        let fx = k.element(shifted, 0)
+        let fy = k.element(shifted, 1)
+        let fz = k.element(shifted, 2)
+        let cx = k.index(fx)
+        let cy = k.index(fy)
+        let cz = k.index(fz)
+        let four = k.u(PARENT)
+        let qx = k.quotient(cx, four)
+        let qy = k.quotient(cy, four)
+        let qz = k.quotient(cz, four)
+        let parent = linear_index(mut k, dim, qx, qy, qz)
+        let base_key = scaled(mut k, parent, 64)
+        let rx = k.remainder(cx, four)
+        let ry = k.remainder(cy, four)
+        let rz = k.remainder(cz, four)
+        let rank = hilbert(mut k, rx, ry, rz)
+        return k.plus(base_key, rank)
+    }
     let coords = k.scale3(shifted, half)
     let x = k.element(coords, 0)
     let y = k.element(coords, 1)

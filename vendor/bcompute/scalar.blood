@@ -81,6 +81,9 @@ pub fn Kernel.quotient(mut k: Kernel, a: U32, b: U32) -> U32 {
 pub fn Kernel.remainder(mut k: Kernel, a: U32, b: U32) -> U32 {
     U32 { node: binary(mut k, a.node, .Modulo, b.node) }
 }
+pub fn Kernel.bit_xor_u(mut k: Kernel, a: U32, b: U32) -> U32 {
+    U32 { node: binary(mut k, a.node, .ExclusiveOr, b.node) }
+}
 pub fn Kernel.at_least(mut k: Kernel, a: U32, b: U32) -> Flag {
     Flag { node: binary(mut k, a.node, .GreaterEqual, b.node) }
 }
@@ -125,6 +128,26 @@ pub fn Kernel.fixed(mut k: Kernel, x: F32, scale: f32) -> I32 {
     I32 { node: convert(mut k, rounded, bnaga.I32) }
 }
 
+pub fn Kernel.add_i(mut k: Kernel, a: I32, b: I32) -> I32 {
+    I32 { node: binary(mut k, a.node, .Add, b.node) }
+}
+pub fn Kernel.times_i(mut k: Kernel, a: I32, b: I32) -> I32 {
+    I32 { node: binary(mut k, a.node, .Multiply, b.node) }
+}
+pub fn Kernel.shift_left(mut k: Kernel, a: I32, bits: U32) -> I32 {
+    I32 { node: binary(mut k, a.node, .ShiftLeft, bits.node) }
+}
+/// Arithmetic shift, rounding towards negative infinity.
+pub fn Kernel.shift_right(mut k: Kernel, a: I32, bits: U32) -> I32 {
+    I32 { node: binary(mut k, a.node, .ShiftRight, bits.node) }
+}
+pub fn Kernel.choose_i(mut k: Kernel, c: Flag, a: I32, b: I32) -> I32 {
+    I32 { node: select_node(mut k, c, a.node, b.node) }
+}
+pub fn Kernel.nonzero_u(mut k: Kernel, x: U32) -> Flag {
+    let zero = k.u(0)
+    Flag { node: binary(mut k, x.node, .NotEqual, zero.node) }
+}
 pub fn Kernel.bit_or(mut k: Kernel, a: I32, b: I32) -> I32 {
     I32 { node: binary(mut k, a.node, .InclusiveOr, b.node) }
 }
