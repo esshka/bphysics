@@ -176,6 +176,8 @@ Package {
 | [vendor](vendor/README.md) | bcompute v0.1.0 as a submodule, with bgpu and bnaga inside, and pinned bbox3d sources |
 | [site](site) | Static GitHub Pages site with the comparison player, recorded measurements and the live page |
 
+To publish a new version or update bcompute, see [Releasing](docs/releasing.md).
+
 ## Verification and limits
 
 - `make check` checks the workspace and lints the first-party code.
