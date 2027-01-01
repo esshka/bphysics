@@ -1,0 +1,110 @@
+namespace sluice
+
+priv const UNIFORMS: u32 = 9
+priv const SHADOW_SIZE: u32 = 1024
+priv const DEPTH_SCALE: f32 = 1.0 / 240.0
+
+priv fn rgb(mut k: bcompute.Kernel, r: f32, g: f32, b: f32) -> bcompute.Vec3 {
+    let x = k.f(r)
+    let y = k.f(g)
+    let z = k.f(b)
+    k.vec3(x, y, z)
+}
+
+priv fn factor(mut k: bcompute.Kernel, x: bcompute.F32, multiplier: f32) -> bcompute.F32 {
+    let amount = k.f(multiplier)
+    k.mul(x, amount)
+}
+
+priv fn bias(mut k: bcompute.Kernel, x: bcompute.F32, value: f32) -> bcompute.F32 {
+    let a = k.f(value)
+    k.add(x, a)
+}
+
+priv fn mix(mut k: bcompute.Kernel, a: bcompute.Vec3, b: bcompute.Vec3, t: bcompute.F32) -> bcompute.Vec3 {
+    let segment = k.sub3(b, a)
+    k.madd3(a, segment, t)
+}
+
+priv fn unit(mut k: bcompute.Kernel, v: bcompute.Vec3) -> bcompute.Vec3 {
+    let l = k.dot(v, v)
+    let safe = bias(mut k, l, 1.0e-12)
+    let inv = k.inverse_sqrt(safe)
+    k.scale3(v, inv)
+}
+
+priv fn settings(mut k: bcompute.Kernel, data: bcompute.Read4, slot: u32) -> bcompute.Vec4 {
+    let i = k.u(slot)
+    k.load4(data, i)
+}
+
+priv fn component4(mut k: bcompute.Kernel, v: bcompute.Vec4, index: u32) -> bcompute.F32 {
+    if index == 3 { return k.w(v) }
+    let xyz = k.xyz(v)
+    k.element(xyz, index)
+}
+
+priv fn rotated(mut k: bcompute.Kernel, v: bcompute.Vec3, q: bcompute.Vec4) -> bcompute.Vec3 {
+    let xyz = k.xyz(q)
+    let w = k.w(q)
+    let cross = k.cross(xyz, v)
+    let inner = k.madd3(cross, v, w)
+    let delta = k.cross(xyz, inner)
+    let two = k.f(2.0)
+    k.madd3(v, delta, two)
+}
+
+priv fn project(mut k: bcompute.Kernel, data: bcompute.Read4, world: bcompute.Vec3,
+                ox: bcompute.F32, oy: bcompute.F32) -> (bcompute.Vec4, bcompute.F32) {
+    let basis_x = settings(mut k, data, 0)
+    let basis_y = settings(mut k, data, 1)
+    let basis_z = settings(mut k, data, 2)
+    let target = settings(mut k, data, 3)
+    let screen = settings(mut k, data, 4)
+    let origin = k.xyz(target)
+    let delta = k.sub3(world, origin)
+    let right = k.xyz(basis_x)
+    let up = k.xyz(basis_y)
+    let eye = k.xyz(basis_z)
+    let sx = k.w(basis_x)
+    let sy = k.w(basis_y)
+    let dx = component4(mut k, screen, 0)
+    let dy = component4(mut k, screen, 1)
+    let u = k.dot(right, delta)
+    let v = k.dot(up, delta)
+    let z = k.dot(eye, delta)
+    let px = k.add(u, ox)
+    let py = k.add(v, oy)
+    let ax = k.mul(px, sx)
+    let ay = k.mul(py, sy)
+    let x = k.add(ax, dx)
+    let y = k.add(ay, dy)
+    let scaled = factor(mut k, z, -DEPTH_SCALE)
+    let depth = bias(mut k, scaled, 0.5)
+    let coords = k.vec3(x, y, depth)
+    let one = k.f(1.0)
+    (k.vec4(coords, one), z)
+}
+
+priv fn full_vertex() -> bnaga.Module {
+    let k = bcompute.Kernel.vertex("fullscreen")
+    let id = k.vertex_index()
+    let one = k.u(1)
+    let two = k.u(2)
+    let right = k.equal(id, one)
+    let top = k.equal(id, two)
+    let low = k.f(-1.0)
+    let high = k.f(3.0)
+    let x = k.choose(right, high, low)
+    let y = k.choose(top, high, low)
+    let zero = k.f(0.0)
+    let w = k.f(1.0)
+    let xy = k.vec3(x, y, zero)
+    let clip = k.vec4(xy, w)
+    let twice = k.f(2.0)
+    let u = k.choose(right, twice, zero)
+    let v = k.choose(top, low, w)
+    let uv = k.vec3(u, v, zero)
+    let texture = k.vec4(uv, w)
+    k.finish_vertex(clip, [texture])
+}

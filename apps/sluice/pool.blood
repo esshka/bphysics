@@ -1,0 +1,43 @@
+namespace sluice
+
+// At reference depth q the weight of the column is rho_0*g*q. For
+// p=K/4*(J^-4-1), J(q)=(1+a*q)^(-1/4). Integrate J to place each
+// horizontal layer at its compressed depth before the first MPM step.
+priv fn compressed_depth(a: f32, depth: f32) -> f32 {
+    let fourth = (1.0 + a * depth).sqrt().sqrt()
+    4.0 * (fourth * fourth * fourth - 1.0) / (3.0 * a)
+}
+
+priv fn reservoir(l: bphysics.Liquid) -> Vec<mpm.Particle> {
+    let w = l.options()
+    let n = w.particles
+    let spacing = (POOL_X * POOL_Y * POOL_Z / n.to_f32()).to_f64().cbrt().to_f32()
+    let nx = std.num.max(1u32, (POOL_X / spacing).round().to_u32())
+    let nz = std.num.max(1u32, (POOL_Z / spacing).round().to_u32())
+    let columns = nx * nz
+    let levels = n / columns
+    let extra = n % columns
+    let a = -4.0 * w.density * bphysics.GRAVITY * CELL / w.bulk
+    let top = BED + 0.12 + compressed_depth(a, POOL_Y)
+    let particles: Vec<mpm.Particle> = Vec.with_capacity(n.to_u64())
+    let rng = std.rand.seeded(42)
+    for z in 0..nz {
+        for x in 0..nx {
+            let col = z * nx + x
+            let count = levels + (col + 1) * extra / columns - col * extra / columns
+            for y in 0..count {
+                let dx = (0.5 + x.to_f32() + rng.range_f32(-0.24, 0.24)) / nx.to_f32()
+                let dy = (0.5 + y.to_f32() + rng.range_f32(-0.24, 0.24)) / count.to_f32()
+                let dz = (0.5 + z.to_f32() + rng.range_f32(-0.24, 0.24)) / nz.to_f32()
+                let depth = dy * POOL_Y
+                let j = 1.0 / (1.0 + a * depth).sqrt().sqrt()
+                particles.push(mpm.Particle {
+                    x: 1.35 + POOL_X * dx, y: top - compressed_depth(a, depth),
+                    z: CENTRE_Z + (dz - 0.5) * POOL_Z, volume: j,
+                })
+            }
+        }
+    }
+    assert particles.len() == n.to_u64()
+    particles
+}

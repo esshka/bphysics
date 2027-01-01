@@ -1,0 +1,103 @@
+/// Optional offline build tool. Feed Inter[opsz,wght].ttf from google/fonts.
+/// The app embeds the generated distance atlas and needs no system fonts.
+namespace letterforms
+
+@derive(Copy) priv struct Edge { x: f32, y: f32, dx: f32, dy: f32, inv: f32 }
+priv struct Shape {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    start_x: f32 = 0.0
+    start_y: f32 = 0.0
+    edges: Vec<Edge> = []
+}
+
+priv fn append(mut s: Shape, x: f32, y: f32) {
+    let dx = x - s.x
+    let dy = y - s.y
+    let n = dx * dx + dy * dy
+    if n > 0.0 { s.edges.push(Edge { x: s.x, y: s.y, dx, dy, inv: 1.0 / n }) }
+    s.x = x
+    s.y = y
+}
+
+impl text.font.OutlineSink for Shape {
+    fn move_to(mut s: Shape, x: f32, y: f32) {
+        s.x = x
+        s.y = y
+        s.start_x = x
+        s.start_y = y
+    }
+    fn line_to(mut s: Shape, x: f32, y: f32) { append(mut s, x, y) }
+    fn quad_to(mut s: Shape, cx: f32, cy: f32, x: f32, y: f32) {
+        let a = s.x
+        let b = s.y
+        for i in 1..=8 {
+            let t = i.to_f32() * 0.125
+            let u = 1.0 - t
+            append(mut s, u*u*a + 2.0*t*u*cx + t*t*x, u*u*b + 2.0*t*u*cy + t*t*y)
+        }
+    }
+    fn cubic_to(mut s: Shape, ax: f32, ay: f32, bx: f32, by: f32, x: f32, y: f32) {
+        let a = s.x
+        let b = s.y
+        for i in 1..=12 {
+            let t = i.to_f32() / 12.0
+            let u = 1.0 - t
+            append(mut s, u*u*u*a + 3.0*t*u*(u*ax+t*bx) + t*t*t*x,
+                           u*u*u*b + 3.0*t*u*(u*ay+t*by) + t*t*t*y)
+        }
+    }
+    fn close(mut s: Shape) {
+        let x = s.start_x
+        let y = s.start_y
+        append(mut s, x, y)
+    }
+}
+
+priv fn sample(shape: Shape, x: f32, y: f32, scale: f32) -> u8 {
+    let nearest = std.f32.MAX
+    let winding = 0i32
+    for e in shape.edges {
+        let u = x - e.x
+        let v = y - e.y
+        let t = std.f32.clamp((u*e.dx + v*e.dy)*e.inv, 0.0, 1.0)
+        let dx = u - t*e.dx
+        let dy = v - t*e.dy
+        nearest = std.f32.min(nearest, dx*dx + dy*dy)
+        let side = e.dx*v - e.dy*u
+        if v >= 0.0 && v < e.dy && side > 0.0 { winding += 1 }
+        if v < 0.0 && v >= e.dy && side < 0.0 { winding -= 1 }
+    }
+    let sign = if winding == 0 { -1.0f32 } else { 1.0f32 }
+    std.f32.clamp(128.0 + sign * 25.5 * nearest.sqrt() * scale, 0.0, 255.0).to_u8()
+}
+
+pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, text.font.Error } {
+    let args = std.os.args()
+    let data = std.sys.Fs.read(args[0])?
+    let face = text.font.Face.from_bytes(data)?
+    let scale = 42.0 / face.metrics().units_per_em.to_f32()
+    let atlas = Vec.filled(1024 * 384, 0u8)
+    let scratch = text.font.Scratch.new()
+    std.sys.Stdio.write_out("// Generated with tools/atlas from Inter (see OFL.txt).\nnamespace sluice\n\npriv const ADVANCE: [f32; 96] = [\n")?
+    // Printable ASCII and the superscript three in cubic metres.
+    for i in 0..96u64 {
+        let cp = if i < 95 { 32u32 + i.to_u32() } else { 179u32 }
+        let .Some(glyph) = face.glyph_id(cp) else { return assert false }
+        let advance = face.advance_width(glyph).to_f32() * scale
+        let shape = Shape {}
+        face.outline_into(glyph, mut scratch, mut shape)?
+        for y in 0..64u64 {
+            for x in 0..64u64 {
+                let d = sample(shape, (x.to_f32() - 7.5) / scale, (44.5 - y.to_f32()) / scale, scale)
+                atlas[(i/16*64+y)*1024 + i%16*64+x] = d
+            }
+        }
+        let end = if i % 8 == 7 { "\n" } else { " " }
+        let width = std.text.fmt_f64_fixed(advance.to_f64(), 4)
+        std.sys.Stdio.write_out("$width,$end")?
+    }
+    let z = std.compress.deflate.deflate_zlib(atlas)
+    let encoded = std.enc.base64_str(z, .Standard)
+    std.sys.Stdio.write_out("]\npriv const ATLAS: str = \"$encoded\"\n")?
+}

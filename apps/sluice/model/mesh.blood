@@ -1,0 +1,109 @@
+namespace sluice
+
+@derive(Copy) priv struct Finish {
+    color: bbox3d.Vec3
+    gloss: f32
+    glow: f32 = 0.0
+}
+
+priv fn v(x: f32, y: f32, z: f32) -> bbox3d.Vec3 { bbox3d.Vec3.new(x, y, z) }
+
+priv fn paint(r: f32, g: f32, b: f32, gloss: f32 = 0.18, glow: f32 = 0.0) -> Finish {
+    Finish { color: v(r, g, b), gloss, glow }
+}
+
+priv struct Model {
+    vertices: Vec<f32> = []
+    part: f32 = 0.0
+    frame: bbox3d.Transform = bbox3d.Transform.IDENTITY
+}
+
+priv fn vertex(mut m: Model, p: bbox3d.Vec3, n: bbox3d.Vec3, ink: Finish) {
+    let point = m.frame.point(p)
+    let normal = m.frame.q.rotate(n)
+    for x in [point.x, point.y, point.z, m.part, normal.x, normal.y, normal.z, ink.gloss,
+              ink.color.x, ink.color.y, ink.color.z, ink.glow] { m.vertices.push(x) }
+}
+
+priv fn face(mut m: Model, centre: bbox3d.Vec3, a: bbox3d.Vec3, b: bbox3d.Vec3,
+             normal: bbox3d.Vec3, ink: Finish) {
+    let p = centre.sub(a)
+    let q = centre.add(a)
+    for point in [p.sub(b), q.sub(b), q.add(b), p.sub(b), q.add(b), p.add(b)] {
+        vertex(mut m, point, normal, ink)
+    }
+}
+
+// An inset face, four edge chamfers per axis, and a triangle at each
+// corner. Hard normals leave a narrow strip of light on machined parts.
+priv fn block(mut m: Model, p: bbox3d.Vec3, h: bbox3d.Vec3, ink: Finish, bevel: f32 = 0.0) {
+    let axes = [bbox3d.Vec3.AXIS_X, bbox3d.Vec3.AXIS_Y, bbox3d.Vec3.AXIS_Z]
+    let size = [h.x, h.y, h.z]
+    let cut = std.f32.min(bevel, 0.9 * std.f32.min(h.x, std.f32.min(h.y, h.z)))
+    let inner = [v(h.x - cut, 0.0, 0.0), v(0.0, h.y - cut, 0.0), v(0.0, 0.0, h.z - cut)]
+    for i in 0..3u64 {
+        let j = (i + 1) % 3
+        let k = (i + 2) % 3
+        for a in [-1.0f32, 1.0] {
+            let normal = axes[i].scale(a)
+            face(mut m, p.mul_add(size[i], normal), inner[j], inner[k], normal, ink)
+            if cut > 0.0 {
+                for b in [-1.0f32, 1.0] {
+                    let other = axes[j].scale(b)
+                    let midpoint = p.mul_add(size[i] - cut * 0.5, normal).mul_add(size[j] - cut * 0.5, other)
+                    let side = normal.sub(other).scale(cut * 0.5)
+                    let n = normal.add(other).normalize()
+                    face(mut m, midpoint, side, inner[k], n, ink)
+                    if i == 0 {
+                        for c in [-1.0f32, 1.0] {
+                            let tip = p.add(v(a * (h.x - cut), b * (h.y - cut), c * (h.z - cut)))
+                            let direction = v(a, b, c).normalize()
+                            for axis in [normal, other, v(0.0, 0.0, c)] {
+                                vertex(mut m, tip.mul_add(cut, axis), direction, ink)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn radial(angle: f32) -> bbox3d.Vec3 {
+    let (s, c) = angle.sin_cos()
+    v(c, s, 0.0)
+}
+
+priv fn ring(mut m: Model, p: bbox3d.Vec3, outer: f32, inner: f32, half: f32, ink: Finish, count: u32 = 56) {
+    let dz = v(0.0, 0.0, half)
+    for i in 0..count {
+        let a = radial(TAU * i.to_f32() / count.to_f32())
+        let b = radial(TAU * (i + 1).to_f32() / count.to_f32())
+        let f = p.mul_add(outer, a)
+        let g = p.mul_add(outer, b)
+        let u = p.mul_add(inner, a)
+        let w = p.mul_add(inner, b)
+        for s in [-1.0f32, 1.0] {
+            let normal = v(0.0, 0.0, s)
+            for xy in [u, f, g] { vertex(mut m, xy.mul_add(s, dz), normal, ink) }
+            if inner > 0.0 {
+                for xy in [u, g, w] { vertex(mut m, xy.mul_add(s, dz), normal, ink) }
+            }
+        }
+        for j in [0u32, 1, 2, 1, 3, 2] {
+            let x = if j % 2 == 0 { a } else { b }
+            let y = if j < 2 { dz } else { dz.neg() }
+            vertex(mut m, p.mul_add(outer, x).add(y), x, ink)
+            if inner > 0.0 { vertex(mut m, p.mul_add(inner, x).add(y), x.neg(), ink) }
+        }
+    }
+}
+
+priv fn beam(mut m: Model, a: bbox3d.Vec3, b: bbox3d.Vec3, width: f32, depth: f32, ink: Finish) {
+    let direction = b.sub(a)
+    let old = m.frame
+    let q = bbox3d.Quat.between_unit_vectors(bbox3d.Vec3.AXIS_Y, direction.normalize())
+    m.frame = old.mul(bbox3d.Transform { p: a.lerp(b, 0.5), q })
+    block(mut m, bbox3d.Vec3.ZERO, v(width, direction.length() * 0.5, depth), ink, width * 0.18)
+    m.frame = old
+}

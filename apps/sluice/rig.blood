@@ -1,0 +1,121 @@
+namespace sluice
+
+priv const TAU: f32 = 6.28318530718
+priv const INNER: f32 = 7.6
+priv const BLADE_HALF: f32 = 0.92
+priv const SHAFT: f32 = 2.1
+priv const GATE_SPEED: f32 = 1.6
+priv const LOAD: f32 = 16000.0
+
+priv struct Rig {
+    world: bbox3d.World
+    gate: bbox3d.BodyId
+    wheel: bbox3d.BodyId
+    shapes: Vec<bphysics.Collider>
+    target: f32 = 0.0
+    load: bool = true
+    pump: bool = false
+    discharged: u64 = 0
+    pump_energy: f32 = 0.0
+    flow: f32 = 0.0
+    travel: f32 = 0.0
+    aperture: f32 = 0.0
+    omega: f32 = 0.0
+    rotation: bbox3d.Quat = bbox3d.Quat.IDENTITY
+    pivot: bbox3d.Vec3 = bbox3d.Vec3 { x: WHEEL_X, y: WHEEL_Y, z: CENTRE_Z }
+    turns: f32 = 0.0
+    energy: f32 = 0.0
+    power: f32 = 0.0
+    torque: f32 = 0.0
+    thrust: f32 = 0.0
+    trace: Vec<f32> = Vec.filled(121, 0.0f32)
+    cursor: u64 = 0
+}
+
+priv fn box_proxy(mut w: bbox3d.World, body: bbox3d.BodyId, half: bbox3d.Vec3,
+                  local: bbox3d.Transform, density: f32, friction: f32) -> bphysics.Collider
+    fails { bbox3d.WorldError } {
+    let h = half.scale(CELL)
+    let tf = bbox3d.Transform { p: local.p.scale(CELL), q: local.q }
+    let hull = bbox3d.Hull.from_transformed_box(h.x, h.y, h.z, tf)
+    let _ = w.create_hull(body, bbox3d.ShapeDef { density }, hull)?
+    bphysics.Collider { body, half: h, local: tf, friction }
+}
+
+priv fn blade(i: u32) -> bbox3d.Transform {
+    let angle = TAU * i.to_f32() / PADDLES.to_f32()
+    let q = bbox3d.Quat.from_axis_angle(bbox3d.Vec3.AXIS_Z, angle)
+    let local = bbox3d.Vec3.new((RADIUS + INNER) * 0.5, 0.0, 0.0)
+    bbox3d.Transform { p: q.rotate(local), q }
+}
+
+priv fn blade_size() -> bbox3d.Vec3 { bbox3d.Vec3.new((RADIUS - INNER) * 0.5, BLADE_HALF, PADDLE_Z) }
+priv fn gate_size() -> bbox3d.Vec3 { bbox3d.Vec3.new(1.5, GATE_HALF, SPAN * 0.5 + SEAT) }
+
+priv fn make_rig() -> Rig fails { bbox3d.WorldError } {
+    let world = bbox3d.World.new(bbox3d.WorldDef { gravity: bbox3d.Vec3 { y: bphysics.GRAVITY }, enable_sleep: false })?
+    let origin = bbox3d.Pos.new(WHEEL_X * CELL, WHEEL_Y * CELL, CENTRE_Z * CELL)
+    let stand = world.create_body(bbox3d.BodyDef { position: origin })?
+    let gate = world.create_body(bbox3d.BodyDef {
+        body_type: .Kinematic, position: bbox3d.Pos.new(GATE_X * CELL, GATE_Y * CELL, CENTRE_Z * CELL),
+    })?
+    let wheel = world.create_body(bbox3d.BodyDef {
+        body_type: .Dynamic, position: origin, angular_damping: 0.09, enable_sleep: false,
+    })?
+    let shapes: Vec<bphysics.Collider> = []
+    shapes.push(box_proxy(mut world, gate, gate_size(), bbox3d.Transform.IDENTITY, 1000.0, 0.018)?)
+    for i in 0..PADDLES {
+        shapes.push(box_proxy(mut world, wheel, blade_size(), blade(i), 850.0, 0.09)?)
+    }
+    let half = bbox3d.Vec3.new(0.0, 0.0, PADDLE_Z * CELL)
+    let shaft = bbox3d.Capsule { center1: half.neg(), center2: half, radius: SHAFT * CELL }
+    let _ = world.create_capsule(wheel, bbox3d.ShapeDef { density: 2600.0 }, shaft)?
+    shapes.push(bphysics.Collider { body: wheel, half, radius: SHAFT * CELL, friction: 0.03 })
+    // Z is the hinge axis of an identity joint frame. No motor or spring.
+    let hinge = bbox3d.JointDef { body_a: stand, body_b: wheel }
+    let _ = world.create_revolute_joint(bbox3d.RevoluteJointDef { base: hinge })?
+    Rig { world: move world, gate, wheel, shapes }
+}
+
+priv fn change_gate(mut r: Rig, target: f32) { r.target = std.f32.clamp(target, 0.0, 1.0) }
+
+priv fn tick(mut r: Rig, mut sim: bphysics.gpu.System, time: Option<bgpu.PassTimestampWrites> = .None)
+    needs { bgpu.Gpu, std.Log } fails { bgpu.Error, bbox3d.WorldError } {
+    let step = GATE_SPEED * bphysics.TICK / CELL
+    let target = if r.target == 0.0 { 0.0f32 } else { SEAT + r.target * LIFT }
+    let next = r.travel + std.f32.clamp(target - r.travel, -step, step)
+    let position = bbox3d.Pos.new(GATE_X * CELL, (GATE_Y + next) * CELL, CENTRE_Z * CELL)
+    r.world.set_target_transform(r.gate, bbox3d.WorldTransform { p: position }, bphysics.TICK, true)?
+    // Passive generator. The sign always opposes angular velocity.
+    let brake = if r.load { LOAD } else { 0.0f32 }
+    let torque = -brake * r.omega
+    r.world.apply_torque(r.wheel, bbox3d.Vec3 { z: torque }, true)?
+    let previous = r.omega
+    sim.enable_pump(r.pump)
+    sim.advance(mut r.world, time)?
+    let flow = sim.flow()
+    r.discharged += flow.particles.to_u64()
+    r.pump_energy += flow.lift_joules
+    r.flow += 0.11 * (flow.cubic_m_per_s - r.flow)
+    r.omega = r.world.body_angular_velocity(r.wheel)?.z
+    let transform = r.world.body_transform(r.wheel)?
+    r.rotation = transform.q
+    r.pivot = sim.liquid().to_grid(transform.p)
+    let angle = (previous + r.omega) * 0.5 * bphysics.TICK
+    r.turns += angle / TAU
+    let work = std.f32.max(0.0, -torque * angle)
+    r.power = work / bphysics.TICK
+    r.energy += work
+    let height = r.world.body_position(r.gate)?.y / CELL
+    r.travel = height - GATE_Y
+    r.aperture = std.f32.clamp((r.travel - SEAT) / LIFT, 0.0, 1.0)
+    if sim.ticks() % 3 == 0 {
+        let value = rpm(r)
+        r.trace[r.cursor] = value
+        r.cursor = (r.cursor + 1) % r.trace.len()
+    }
+    r.torque = sim.reaction(r.wheel).angular.z / bphysics.TICK
+    r.thrust = sim.reaction(r.gate).linear.x / bphysics.TICK
+}
+
+priv fn rpm(r: Rig) -> f32 { -r.omega * (60.0 / TAU) }

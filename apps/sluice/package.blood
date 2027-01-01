@@ -1,0 +1,20 @@
+Package {
+    name: "sluice"
+    src: "."
+    entry: "sluice.main"
+    deps: [
+        Dep { name: "bphysics", caps: [.Scheduler] }
+        Dep { name: "bphysics_gpu", caps: [.Scheduler, .Env], allow_ffi: true }
+        Dep { name: "bbox3d", caps: [.Scheduler] }
+        Dep { name: "mpm" }
+        Dep { name: "mpm_gpu", caps: [.Env], allow_ffi: true }
+        Dep { name: "bcompute" }
+        Dep { name: "bcompute_gpu", caps: [.Env], allow_ffi: true }
+        Dep { name: "bnaga" }
+        Dep { name: "bgpu", caps: [.Env], allow_ffi: true }
+        Dep { name: "bgpu_types", caps: [.Env] }
+        Dep { name: "bgpu_window", caps: [.Env], allow_ffi: true }
+    ]
+    caps: [.Env, .Stdio, .Fs, .Clock, .Scheduler]
+    ffi: Ffi {}
+}

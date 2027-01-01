@@ -1,0 +1,266 @@
+namespace sluice
+
+priv const COLOR: bgpu_types.TextureFormat = .Rgba16Float
+priv const SURFACE: bgpu_types.TextureFormat = .Rg16Float
+priv const MAP: bgpu_types.TextureFormat = .R16Float
+priv const DEPTH: bgpu_types.TextureFormat = .Depth32Float
+priv const CORNERS: [f32; 16] = [
+    -1.0, -1.0, 0.0, 1.0,   1.0, -1.0, 0.0, 1.0,
+    -1.0,  1.0, 0.0, 1.0,   1.0,  1.0, 0.0, 1.0,
+]
+
+priv struct Renderer {
+    camera: bgpu.Buffer
+    model: bgpu.Buffer
+    count: u64
+    quad: bgpu.Buffer
+    points: bool
+    shadow: bgpu.RenderPipeline
+    shadow_group: bgpu.BindGroup
+    light: bgpu.TextureView
+    light_depth: bgpu.TextureView
+    sky: bgpu.RenderPipeline
+    sky_group: bgpu.BindGroup
+    opaque: bgpu.RenderPipeline
+    opaque_group: bgpu.BindGroup
+    water: bgpu.RenderPipeline
+    water_group: bgpu.BindGroup
+    horizontal: bgpu.RenderPipeline
+    vertical: bgpu.RenderPipeline
+    composite: bgpu.RenderPipeline
+    sampler: bgpu.Sampler
+}
+
+priv linear struct Canvas {
+    resources: bgpu.Scope
+    depth: bgpu.TextureView
+    solid: bgpu.TextureView
+    water: bgpu.TextureView
+    temp: bgpu.TextureView
+    blur_x: bgpu.BindGroup
+    blur_y: bgpu.BindGroup
+    shading: bgpu.BindGroup
+    w: u32
+    h: u32
+    rw: u32
+    rh: u32
+}
+
+priv fn stage(d: bgpu.Device, move module: bnaga.Module) -> bgpu.ShaderModule
+    needs { bgpu.Gpu } fails { bgpu.Error } {
+    let label = module.entry_points[0].name.clone()
+    let scope = d.push_error_scope(.Validation)
+    let shader = d.create_shader_module_from_naga(label, move module)
+    if scope.pop(d) is .Some(e) {
+        d.drop(shader)
+        fail e
+    }
+    shader
+}
+
+@derive(Copy) priv enum Draw { Light, Solid, Particles(bool), Sky, Compose, Overlay }
+
+priv fn pipeline(d: bgpu.Device, mut resources: bgpu.Scope, mode: Draw, move vert: bnaga.Module,
+                 move frag: bnaga.Module, format: bgpu_types.TextureFormat) -> bgpu.RenderPipeline
+    needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
+    let name = frag.entry_points[0].name.clone()
+    let vs = stage(d, move vert)?
+    defer d.drop(vs)
+    let fs = stage(d, move frag)?
+    defer d.drop(fs)
+    let vertex = bgpu.VertexState { module: vs, buffers: [] }
+    let target = bgpu_types.ColorTargetState { format }
+    let primitive = bgpu_types.PrimitiveState {}
+    let depth: Option<bgpu_types.DepthStencilState> = .Some(.{
+        format: DEPTH, depth_compare: .Some(.LessEqual), depth_write_enabled: .Some(true),
+    })
+    let corners = bgpu.vertex_attributes([(0, .Float32x4)])
+    let attrs = bgpu.vertex_attributes([(1, .Float32x4), (2, .Float32x4)])
+    let mesh = bgpu.vertex_attributes([(0, .Float32x4), (1, .Float32x4), (2, .Float32x4)])
+    if mode is .Particles(points) {
+        if points {
+            vertex.buffers.push(.Some(.{ array_stride: mpm.PARTICLE_BYTES, attributes: attrs }))
+            primitive.topology = .PointList
+        } else {
+            vertex.buffers.push(.Some(.{ array_stride: 16, attributes: corners }))
+            vertex.buffers.push(.Some(.{ array_stride: mpm.PARTICLE_BYTES, attributes: attrs, step_mode: .Instance }))
+            primitive.topology = .TriangleStrip
+        }
+    }
+    if mode is .Light | .Solid | .Overlay {
+        vertex.buffers.push(.Some(.{ array_stride: 48, attributes: mesh }))
+    }
+    if mode is .Sky {
+        depth = .Some(.{ format: DEPTH, depth_compare: .Some(.Always), depth_write_enabled: .Some(false) })
+    }
+    if mode is .Overlay | .Compose { depth = .None }
+    if mode is .Overlay { target.blend = .Some(bgpu_types.BlendState.ALPHA_BLENDING) }
+    let errors = d.push_error_scope(.Validation)
+    let result = resources.keep(d.create_render_pipeline(label: name, vertex: vertex, primitive: primitive, depth_stencil: depth,
+        fragment: .Some(.{ module: fs, targets: [.Some(target)] })))
+    if errors.pop(d) is .Some(e) { fail e }
+    result
+}
+
+priv fn group(d: bgpu.Device, mut resources: bgpu.Scope, pipeline: bgpu.RenderPipeline,
+              entries: Vec<bgpu.BindGroupEntry>) -> bgpu.BindGroup
+    needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
+    let layout = d.get_bind_group_layout(pipeline, 0)
+    defer d.drop(layout)
+    let errors = d.push_error_scope(.Validation)
+    let result = resources.keep(d.create_bind_group(layout: layout, entries: entries))
+    if errors.pop(d) is .Some(e) { fail e }
+    result
+}
+
+priv fn attachment(d: bgpu.Device, mut resources: bgpu.Scope, format: bgpu_types.TextureFormat,
+                   width: u32, height: u32) -> bgpu.TextureView needs { bgpu.Gpu, std.Log } {
+    let usage = bgpu_types.TextureUsages.RENDER_ATTACHMENT
+    if !(format is .Depth32Float) { usage |= bgpu_types.TextureUsages.TEXTURE_BINDING }
+    let texture = d.create_texture(size: .{ width, height }, format: format, usage: usage)
+    let view_ = resources.keep(d.create_view(texture))
+    d.drop(texture)
+    view_
+}
+
+priv fn renderer(d: bgpu.Device, mut resources: bgpu.Scope, format: bgpu_types.TextureFormat) -> Renderer
+    needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
+    let camera = resources.keep(d.create_buffer(size: UNIFORMS.to_u64() * 16,
+        usage: bgpu_types.BufferUsages.UNIFORM | bgpu_types.BufferUsages.COPY_DST))
+    let sampler = resources.keep(d.create_sampler(mag_filter: .Linear, min_filter: .Linear))
+    let vertices = machine()
+    let count = vertices.len() / 12
+    let model = resources.keep(d.create_buffer_init(contents: bgpu.bytes_of(vertices), usage: bgpu_types.BufferUsages.VERTEX))
+    let quad = resources.keep(d.create_buffer_init(contents: bgpu.bytes_of(CORNERS), usage: bgpu_types.BufferUsages.VERTEX))
+    let light = attachment(d, mut resources, MAP, SHADOW_SIZE, SHADOW_SIZE)
+    let light_depth = attachment(d, mut resources, DEPTH, SHADOW_SIZE, SHADOW_SIZE)
+    let points = d.adapter_info().backend is .Metal
+    let shadow = pipeline(d, mut resources, .Light, solid_vertex(true), shadow_fragment(), MAP)?
+    let sky = pipeline(d, mut resources, .Sky, full_vertex(), background_fragment(), COLOR)?
+    let opaque = pipeline(d, mut resources, .Solid, solid_vertex(false), solid_fragment(), COLOR)?
+    let water = pipeline(d, mut resources, .Particles(points), water_vertex(points), water_fragment(points), SURFACE)?
+    let horizontal = pipeline(d, mut resources, .Compose, full_vertex(), smooth_fragment(true), SURFACE)?
+    let vertical = pipeline(d, mut resources, .Compose, full_vertex(), smooth_fragment(false), SURFACE)?
+    let composite = pipeline(d, mut resources, .Compose, full_vertex(), composite_fragment(), format)?
+    let sky_group = group(d, mut resources, sky, [.{ binding: 0, resource: camera.as_entire_binding() }])?
+    let shadow_group = group(d, mut resources, shadow, [.{ binding: 0, resource: camera.as_entire_binding() }])?
+    let opaque_group = group(d, mut resources, opaque, [
+        .{ binding: 0, resource: camera.as_entire_binding() },
+        .{ binding: 1, resource: .TextureView(light) },
+        .{ binding: 2, resource: .Sampler(sampler) },
+    ])?
+    let water_group = group(d, mut resources, water, [.{ binding: 0, resource: camera.as_entire_binding() }])?
+    Renderer { camera, model, count, quad, points, shadow, shadow_group, light, light_depth,
+               sky, sky_group, opaque, opaque_group, water, water_group, horizontal, vertical, composite, sampler }
+}
+
+priv fn canvas(d: bgpu.Device, r: Renderer, w: u32, h: u32, interactive: bool = false) -> Canvas
+    needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
+    let resources = bgpu.Scope.new()
+    errdefer resources.close(d)
+    // Retain native pixel density for text and controls on large Retina
+    // surfaces. Limit only the scene targets when the window is enlarged.
+    let scale = if interactive { std.f32.min(1.0, (2073600.0 / (w.to_f32() * h.to_f32())).sqrt()) } else { 1.0f32 }
+    let rw = std.num.max(1u32, (w.to_f32() * scale).round().to_u32())
+    let rh = std.num.max(1u32, (h.to_f32() * scale).round().to_u32())
+    let depth = attachment(d, mut resources, DEPTH, rw, rh)
+    let solid = attachment(d, mut resources, COLOR, rw, rh)
+    let water = attachment(d, mut resources, SURFACE, rw, rh)
+    let temp = attachment(d, mut resources, SURFACE, rw, rh)
+    let blur_x = group(d, mut resources, r.horizontal, [
+        .{ binding: 0, resource: r.camera.as_entire_binding() },
+        .{ binding: 1, resource: .TextureView(water) },
+        .{ binding: 2, resource: .Sampler(r.sampler) },
+    ])?
+    let blur_y = group(d, mut resources, r.vertical, [
+        .{ binding: 0, resource: r.camera.as_entire_binding() },
+        .{ binding: 1, resource: .TextureView(temp) },
+        .{ binding: 2, resource: .Sampler(r.sampler) },
+    ])?
+    let shading = group(d, mut resources, r.composite, [
+        .{ binding: 0, resource: r.camera.as_entire_binding() },
+        .{ binding: 1, resource: .TextureView(solid) },
+        .{ binding: 2, resource: .TextureView(water) },
+        .{ binding: 3, resource: .Sampler(r.sampler) },
+    ])?
+    Canvas { resources: move resources, depth, solid, water, temp, blur_x, blur_y, shading, w, h, rw, rh }
+}
+
+priv fn release(move c: Canvas, d: bgpu.Device) needs { bgpu.Gpu } {
+    let Canvas { resources, .. } = move c
+    resources.close(d)
+}
+
+priv fn draw(r: Renderer, c: Canvas, sim: bphysics.gpu.System, target: bgpu.TextureView,
+             mut e: bgpu.CommandEncoder, ui: Overlay, stamps: Option<bgpu.PassTimestampWrites> = .None)
+    needs { bgpu.Gpu, std.Log } {
+    let start: Option<bgpu.PassTimestampWrites> = .None
+    let finish: Option<bgpu.PassTimestampWrites> = .None
+    if stamps is .Some(pair) {
+        start = .Some(.{ query_set: pair.query_set, beginning_of_pass_write_index: pair.beginning_of_pass_write_index })
+        finish = .Some(.{ query_set: pair.query_set, end_of_pass_write_index: pair.end_of_pass_write_index })
+    }
+    let shadow = e.begin_render_pass(label: "sun", timestamp_writes: start,
+        color_attachments: [.Some(.{ view: r.light, ops: .{ load: .Clear(.{ r: 1.0 }) } })],
+        depth_stencil_attachment: .Some(.{ view: r.light_depth, depth_ops: .Some(.{ load: .Clear(1.0), store: .Discard }) }))
+    shadow.set_pipeline(r.shadow)
+    shadow.set_bind_group(0, r.shadow_group)
+    shadow.set_vertex_buffer(0, r.model)
+    shadow.draw(0..r.count)
+    shadow.end(mut e)
+    let solid = e.begin_render_pass(label: "machine",
+        color_attachments: [.Some(.{ view: c.solid, ops: .{ load: .Clear(.{}) } })],
+        depth_stencil_attachment: .Some(.{ view: c.depth, depth_ops: .Some(.{ load: .Clear(1.0) }) }))
+    solid.set_pipeline(r.sky)
+    solid.set_bind_group(0, r.sky_group)
+    solid.draw(0..3)
+    solid.set_pipeline(r.opaque)
+    solid.set_bind_group(0, r.opaque_group)
+    solid.set_vertex_buffer(0, r.model)
+    solid.draw(0..r.count)
+    solid.end(mut e)
+    let particles = e.begin_render_pass(label: "water depth",
+        color_attachments: [.Some(.{ view: c.water, ops: .{ load: .Clear(.{ r: -128.0 }) } })],
+        depth_stencil_attachment: .Some(.{ view: c.depth, depth_ops: .Some(.{ load: .Load, store: .Discard }) }))
+    particles.set_pipeline(r.water)
+    particles.set_bind_group(0, r.water_group)
+    let count = sim.liquid().options().particles.to_u64()
+    if r.points {
+        particles.set_vertex_buffer(0, sim.particle_buffer())
+        particles.draw(0..count)
+    } else {
+        particles.set_vertex_buffer(0, r.quad)
+        particles.set_vertex_buffer(1, sim.particle_buffer())
+        particles.draw(0..4, 0..count)
+    }
+    particles.end(mut e)
+    for horizontal in [true, false] {
+        let destination = if horizontal { c.temp } else { c.water }
+        let blur = e.begin_render_pass(label: "bilateral water filter",
+            color_attachments: [.Some(.{ view: destination, ops: .{ load: .Clear(.{ r: -128.0 }) } })])
+        blur.set_pipeline(if horizontal { r.horizontal } else { r.vertical })
+        blur.set_bind_group(0, if horizontal { c.blur_x } else { c.blur_y })
+        blur.draw(0..3)
+        blur.end(mut e)
+    }
+    present_filtered(r, c, target, mut e, ui, finish)
+}
+
+// A high-refresh display may request another drawable before physics
+// advances. The filtered water and lit solids are persistent textures.
+priv fn present_filtered(r: Renderer, c: Canvas, target: bgpu.TextureView, mut e: bgpu.CommandEncoder,
+                  ui: Overlay, finish: Option<bgpu.PassTimestampWrites> = .None)
+    needs { bgpu.Gpu, std.Log } {
+    let output = e.begin_render_pass(label: "light and refraction", timestamp_writes: finish,
+        color_attachments: [.Some(.{ view: target, ops: .{ load: .Clear(.{}) } })])
+    output.set_pipeline(r.composite)
+    output.set_bind_group(0, c.shading)
+    output.draw(0..3)
+    if ui.count > 0 {
+        output.set_pipeline(ui.pipeline)
+        output.set_bind_group(0, ui.atlas)
+        output.set_vertex_buffer(0, ui.buffer)
+        output.draw(0..ui.count)
+    }
+    output.end(mut e)
+}

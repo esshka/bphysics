@@ -1,0 +1,5 @@
+Apple M1 Max  1000000 particles  112^3  4 x 1/240 s  reaction lag 2 ticks  feedback true
+water 152207.125 kg  0.150 m/cell  12.000 m/s/axis  MPM dt 0.041666668  fixed scale 256.0
+rotor 23769.629 kg  inertia 46969.527 kg m^2  generator true  pump true  target 75%  delay 45 ticks
+Fifo  1600x900  1800 presents  908 ticks  118.652 presents/s  59.887 ticks/s  4 intervals over 20 ms
+904 frames with fresh physics  59.623 updates/s  895 cached composites

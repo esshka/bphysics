@@ -1,0 +1,44 @@
+namespace sluice
+
+// Camera and user inputs only. The tour never writes rigid-body motion,
+// particles or measured values. Physics runs at the same fixed 60 Hz.
+priv fn direction(mut rig: Rig, age: u64) {
+    match age {
+        45 => change_gate(mut rig, 0.75)
+        360 => rig.load = false
+        480 => rig.load = true
+        585 => change_gate(mut rig, 0.0)
+        744 => change_gate(mut rig, 0.90)
+        996 => change_gate(mut rig, 0.75)
+        _ => ()
+    }
+}
+
+priv fn caption(age: u64) -> str {
+    if age <= 45 { return "Gate closed" }
+    if age < 190 { return "Water drives the wheel" }
+    if age <= 360 { return "The generator draws power" }
+    if age <= 480 { return "Generator disconnected" }
+    if age <= 585 { return "Generator reconnected" }
+    if age < 630 { return "Closing the gate" }
+    if age <= 744 { return "The wheel coasts" }
+    "Opening the gate again"
+}
+
+priv fn ease(time: f32, from_s: f32, until: f32) -> f32 {
+    let x = std.f32.clamp((time - from_s) / (until - from_s), 0.0, 1.0)
+    x*x*(3.0 - 2.0*x)
+}
+
+priv fn tour_camera(ticks: u64, panel: bool) -> Camera {
+    let t = ticks.to_f32() * bphysics.TICK
+    let close = ease(t, 3.45, 5.8) - ease(t, 7.9, 10.15)
+    let circle = ease(t, 0.0, 7.7) - ease(t, 7.7, 14.3)
+    let wheel = v(WHEEL_X, 24.0, CENTRE_Z + 15.5)
+    let c = Camera { panel }
+    c.centre = c.centre.lerp(wheel, close)
+    c.yaw = 0.24 + 0.49*circle + 0.105*ease(t, 12.7, 18.0)
+    c.pitch = 0.215 + 0.12*circle + 0.15*(ease(t, 9.0, 11.5) - ease(t, 12.3, 16.9))
+    c.zoom = 1.0 + 1.0*close
+    c
+}

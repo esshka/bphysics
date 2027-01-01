@@ -1,0 +1,47 @@
+namespace sluice
+
+@derive(Copy) priv struct Camera {
+    yaw: f32 = 0.285
+    pitch: f32 = 0.245
+    zoom: f32 = 1.0
+    centre: bbox3d.Vec3 = bbox3d.Vec3 { x: 55.5, y: 41.5, z: CENTRE_Z }
+    panel: bool = true
+}
+
+priv fn upload(d: bgpu.Device, renderer: Renderer, viewport: Canvas, orbit: Camera,
+               rig: Rig, sim: bphysics.gpu.System) needs { bgpu.Gpu, std.Log } {
+    let (sy, cy) = orbit.yaw.sin_cos()
+    let (sp, cp) = orbit.pitch.sin_cos()
+    let w = viewport.rw.to_f32()
+    let h = viewport.rh.to_f32()
+    // Bound both the base and the narrower lifting frame, including
+    // the fully raised pistons. Preserve room for controls at any yaw.
+    let full = 59.0 * sy.abs() + 33.0 * cy.abs()
+    let towers = 17.0 * sy.abs() + 31.0 * cy.abs()
+    let base = 47.5 * cp + full * sp
+    let gate = 52.25 * cp + towers * sp
+    let half_height = std.f32.max(base, gate)
+    let half_width = 59.0 * cy.abs() + 33.0 * sy.abs()
+    let reserved = if orbit.panel { 326.0 * layout(viewport.w, viewport.h).scale / viewport.w.to_f32() } else { 0.0f32 }
+    let fit_x = 0.456 * (1.0 - reserved) * w / half_width
+    let fit_y = (if orbit.panel { 0.443f32 } else { 0.463f32 }) * h / half_height
+    let px = std.f32.min(fit_x, fit_y) * orbit.zoom
+    let n = sim.liquid().options().particles.to_f32()
+    let spacing = (POOL_X * POOL_Y * POOL_Z / n).to_f64().cbrt().to_f32()
+    let radius = std.f32.max(0.8 / px, spacing * 0.77)
+    let tap = std.f32.clamp(radius * px * 0.94, 1.0, 5.5)
+    let pivot = orbit.centre
+    let q = rig.rotation
+    let data: [f32; 36] = [
+        cy, 0.0, -sy, 2.0 * px / w,
+        -sp * sy, cp, -sp * cy, 2.0 * px / h,
+        cp * sy, sp, cp * cy, DEPTH_SCALE,
+        pivot.x, pivot.y, pivot.z, radius,
+        -reserved, 0.018, 2.0 * px * radius, px,
+        rig.pivot.x, rig.pivot.y, rig.pivot.z, rig.travel,
+        tap / w, tap / h, 1.0 / px, tap / px,
+        w, h, 1.0 / w, 1.0 / h,
+        q.v.x, q.v.y, q.v.z, q.s,
+    ]
+    d.write_buffer(renderer.camera, 0, bgpu.bytes_of(data))
+}

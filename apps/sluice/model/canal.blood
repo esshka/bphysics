@@ -1,0 +1,178 @@
+namespace sluice
+
+priv fn basin(mut m: Model) {
+    let graphite = paint(0.026, 0.044, 0.061, 0.42)
+    let dark = paint(0.013, 0.023, 0.035)
+    let navy = paint(0.066, 0.098, 0.125)
+    let rail = paint(0.25, 0.36, 0.41, 0.65)
+    let ash = paint(0.39, 0.464, 0.49, 0.26)
+    let enamel = paint(0.021, 0.156, 0.173, 0.32)
+    let brass = paint(0.92, 0.37, 0.047, 0.42)
+    let marker = paint(0.35, 0.93, 1.0, 0.2, 0.5)
+    let z = CENTRE_Z
+    let a = z - SPAN * 0.5
+    let b = z + SPAN * 0.5
+    // Plinth and continuous trough. Water stays between transparent
+    // side walls. Only their frames, graduations and gaskets are solid.
+    block(mut m, v(55.5, -3.15, z), v(57.8, 1.85, 31.6), dark, 0.8)
+    block(mut m, v(55.5, -1.76, z), v(58.2, 0.27, 31.98), rail, 0.15)
+    block(mut m, v(55.5, -0.46, z), v(58.55, 1.12, 32.28), graphite, 0.4)
+    block(mut m, v(55.5, 0.76, z), v(55.0, 0.2, 28.15), navy, 0.08)
+    for i in 0..48 {
+        let x = 47.1 + i.to_f32() * 1.315
+        block(mut m, v(x, 0.974, z), v(0.24, 0.017, 27.95), dark)
+        block(mut m, v(x - 0.27, 0.98, z), v(0.05, 0.02, 27.95), rail)
+    }
+    for i in 0..10 {
+        block(mut m, v(77.5, 0.99, a + 3.1 + i.to_f32() * 5.4), v(32.5, 0.025, 0.06), rail)
+    }
+    block(mut m, v(22.7, 17.7, z), v(23.0, 17.3, 28.6), graphite, 0.45)
+    block(mut m, v(LIP * 0.5, BED - 0.82, z), v(LIP * 0.5, 0.82, 28.9), ash, 0.22)
+    block(mut m, v(45.65, 17.53, z), v(0.35, 17.53, 28.0), rail, 0.18)
+    block(mut m, v(0.08, 32.0, z), v(0.90, 32.0, 28.87), navy, 0.26)
+    // Flush inlet in the left wall, with a deep service chamber outside.
+    block(mut m, v(-1.78, 50.25, z), v(1.49, 6.13, 27.1), graphite, 0.64)
+    block(mut m, v(1.015, 50.25, z), v(0.08, 5.27, 26.55), dark)
+    for i in 0..11 {
+        block(mut m, v(1.075, 50.25, z-26.5+5.3*i.to_f32()), v(0.06, 5.21, 0.15), rail)
+    }
+    for y in [44.9f32, 55.55] {
+        block(mut m, v(1.04, y, z), v(0.09, 0.17, 26.8), enamel)
+    }
+    for sign in [-1.0f32, 1.0] {
+        let off = z + 27.13*sign
+        ring(mut m, v(-1.60, 50.25, off), 1.29, 0.0, 0.36, enamel, 24)
+        ring(mut m, v(-1.60, 50.25, off+sign*0.45), 0.82, 0.0, 0.13, rail, 12)
+    }
+    block(mut m, v(110.78, 10.1, z), v(0.78, 10.1, 28.6), rail, 0.31)
+    for side in [-1.0f32, 1.0] {
+        let front = z + 28.7 * side
+        block(mut m, v(22.7, 17.8, front), v(22.63, 16.0, 0.21), dark)
+        for bay in 0..4 {
+            let x = 5.9 + bay.to_f32() * 11.2
+            block(mut m, v(x, 17.7, front + 0.21 * side), v(5.44, 15.69, 0.30), navy, 0.24)
+            block(mut m, v(x, 17.7, front + 0.48 * side), v(4.78, 14.72, 0.10), graphite, 0.08)
+            for i in 0..6 {
+                let height = 9.5 + 1.46 * i.to_f32()
+                block(mut m, v(x, height, front + 0.6 * side), v(3.6, 0.34, 0.14), dark, 0.12)
+            }
+            for dx in [-4.34f32, 4.34] {
+                for y in [3.66f32, 31.6] {
+                    ring(mut m, v(x + dx, y, front + 0.67 * side), 0.29, 0.0, 0.08, rail, 6)
+                }
+            }
+        }
+        block(mut m, v(22.78, 28.2, front + side * 0.75), v(22.7, 1.41, 0.17), enamel)
+        block(mut m, v(22.78, 29.66, front + side * 0.79), v(22.7, 0.085, 0.19), rail)
+        for i in 0..5 {
+            block(mut m, v(3.1 + 1.52 * i.to_f32(), 28.2, front + side * 0.95), v(0.37, 0.73, 0.08), marker)
+        }
+        block(mut m, v(0.18, 49.8, front), v(0.81, 14.13, 0.58), rail, 0.23)
+        block(mut m, v(20.58, 63.7, front), v(21.07, 0.29, 0.42), rail, 0.12)
+        block(mut m, v(21.0, 36.28, front), v(20.89, 0.30, 0.40), dark)
+        block(mut m, v(77.7, 1.0, front), v(33.38, 0.69, 0.51), rail, 0.17)
+        block(mut m, v(110.68, 10.4, front), v(0.72, 9.9, 0.52), navy, 0.21)
+        block(mut m, v(91.98, 20.25, front), v(19.4, 0.21, 0.18), rail)
+        block(mut m, v(55.5, 0.40, z + 31.56 * side), v(57.9, 0.14, 0.29), enamel)
+        for x in [48.0f32, 84.0, 105.0] {
+            block(mut m, v(x, 0.5, z + 31.6 * side), v(1.6, 0.11, 0.35), marker)
+        }
+        for i in 0..14 {
+            let h = 37.0 + 1.88 * i.to_f32()
+            let len = if i % 5 == 0 { 1.65f32 } else { 0.79f32 }
+            block(mut m, v(1.11 + len, h, front), v(len, 0.10, 0.07), ash)
+        }
+        for sign in [-1.0f32, 1.0] {
+            let support = front + side * 0.47
+            let base = v(WHEEL_X + 9.1 * sign, 1.4, support)
+            let hub = v(WHEEL_X, WHEEL_Y, support)
+            block(mut m, base, v(2.85, 0.9, 1.77), graphite, 0.25)
+            beam(mut m, base, hub, 1.03, 0.85, navy)
+            let offset = v(0.0, 0.0, side * 0.86)
+            beam(mut m, base.add(offset), hub.add(offset), 0.18, 0.04, rail)
+        }
+        let hub = v(WHEEL_X, WHEEL_Y, front + side * 0.64)
+        ring(mut m, hub, 3.57, 1.98, 1.00, iron_finish())
+        ring(mut m, hub.add(v(0.0, 0.0, side)), 3.21, 2.15, 0.27, rail)
+        for j in 0..6 {
+            let pos = hub.mul_add(2.65, radial(TAU * j.to_f32() / 6.0)).add(v(0.0, 0.0, side * 1.33))
+            ring(mut m, pos, 0.23, 0.0, 0.16, dark, 6)
+        }
+    }
+    // Back wall visible through the tailrace.
+    block(mut m, v(77.9, 10.0, a - 0.54), v(32.75, 10.04, 0.52), navy, 0.26)
+    for i in 0..9 {
+        block(mut m, v(48.3 + 7.35 * i.to_f32(), 10.55, a), v(0.31, 9.55, 0.33), rail, 0.1)
+    }
+    for j in 0..5 {
+        let location = z - 26.6 + 13.3 * j.to_f32()
+        block(mut m, v(111.69, 9.8, location), v(0.38, 9.1, 0.43), navy, 0.13)
+    }
+    for y in [2.0f32, 17.65] {
+        block(mut m, v(111.81, y, z), v(0.4, 0.48, 27.9), graphite, 0.17)
+    }
+    block(mut m, v(110.83, 19.8, z), v(0.81, 0.44, 29.4), brass, 0.17)
+    block(mut m, v(0.03, 63.78, z), v(0.99, 0.44, 29.5), rail, 0.17)
+    for x in [2.5f32, 39.0, 72.0, 108.5] {
+        for front in [a, b] { block(mut m, v(x, -5.15, front), v(3.12, 0.58, 2.4), graphite, 0.27) }
+    }
+}
+
+priv fn iron_finish() -> Finish { paint(0.025, 0.044, 0.053, 0.34) }
+
+priv fn gantry(mut m: Model) {
+    let shade = iron_finish()
+    let metal = paint(0.27, 0.35, 0.42, 0.80)
+    let yellow = paint(0.98, 0.35, 0.025, 0.46)
+    let stripes = paint(0.057, 0.076, 0.09)
+    let chrome = paint(0.79, 0.85, 0.88, 0.90)
+    let turquoise = paint(0.047, 0.86, 0.91, 0.41, 0.8)
+    for side in [-1.0f32, 1.0] {
+        let z = CENTRE_Z + side * 30.69
+        block(mut m, v(GATE_X, 41.3, z), v(2.62, 40.9, 0.76), shade, 0.2)
+        for dx in [-2.2f32, 2.2] {
+            block(mut m, v(GATE_X + dx, 58.42, z), v(0.54, 23.7, 1.76), metal, 0.17)
+        }
+        block(mut m, v(GATE_X, 36.58, z), v(3.36, 1.07, 2.26), stripes, 0.2)
+        block(mut m, v(GATE_X, 81.7, z), v(3.48, 1.55, 2.25), yellow, 0.23)
+        block(mut m, v(GATE_X, 40.5, z + side * 0.8), v(0.67, 34.68, 0.17), metal, 0.15)
+        block(mut m, v(GATE_X, 34.8, z), v(2.92, 0.55, 1.74), yellow, 0.14)
+        for i in 0..11 {
+            let height = 38.5 + i.to_f32() * 1.85
+            let width = if i % 5 == 0 { 0.75f32 } else { 0.35f32 }
+            block(mut m, v(GATE_X - 1.27, height, z + side * 1.03), v(width, 0.12, 0.08), chrome)
+        }
+        block(mut m, v(GATE_X, 83.96, z), v(1.0, 0.53, 1.2), shade)
+        block(mut m, v(GATE_X, 84.74, z), v(0.88, 0.48, 1.1), turquoise, 0.22)
+    }
+    block(mut m, v(GATE_X, 81.7, CENTRE_Z), v(2.43, 1.27, 30.2), metal, 0.26)
+    block(mut m, v(GATE_X, 83.08, CENTRE_Z), v(1.38, 0.24, 29.1), shade, 0.12)
+    for dz in [-18.5f32, 18.5] {
+        block(mut m, v(GATE_X, 82.0, CENTRE_Z + dz), v(3.02, 2.5, 1.96), stripes, 0.3)
+        block(mut m, v(GATE_X, 84.58, CENTRE_Z + dz), v(2.62, 0.3, 1.73), yellow, 0.15)
+    }
+    // The slide and the piston rods travel with the kinematic actor.
+    m.part = 2.0
+    block(mut m, v(GATE_X, GATE_Y, CENTRE_Z), gate_size(), yellow, 0.18)
+    for i in 0..5 {
+        let h = GATE_Y - GATE_HALF + 3.13 + 6.45 * i.to_f32()
+        block(mut m, v(GATE_X + 1.69, h, CENTRE_Z), v(0.26, 0.47, 28.9), stripes, 0.11)
+    }
+    for dz in [-18.5f32, 18.5] {
+        block(mut m, v(GATE_X + 1.81, GATE_Y + 1.06, CENTRE_Z + dz), v(0.41, 15.42, 0.85), metal, 0.16)
+        block(mut m, v(GATE_X, 74.55, CENTRE_Z + dz), v(0.74, 7.92, 0.74), chrome, 0.27)
+    }
+    for sign in [-1.0f32, 1.0] {
+        let z = CENTRE_Z + sign * 32.67
+        block(mut m, v(GATE_X, BED + 0.34, z), v(2.15, 0.64, 0.35), yellow, 0.14)
+    }
+    m.part = 0.0
+}
+
+priv fn machine() -> Vec<f32> {
+    let m = Model { vertices: Vec.with_capacity(640000) }
+    basin(mut m)
+    rotor(mut m)
+    gantry(mut m)
+    m.vertices
+}

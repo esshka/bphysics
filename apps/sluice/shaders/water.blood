@@ -1,0 +1,191 @@
+namespace sluice
+
+// A million Metal points cost a million vertex invocations. Other backends
+// can use instanced billboards with the same particle buffer and pass.
+priv fn water_vertex(sprite: bool) -> bnaga.Module {
+    let k = bcompute.Kernel.vertex("droplet")
+    let data = k.uniform4("camera", UNIFORMS)
+    let point = k.attribute4(1)
+    let speed = k.attribute4(2)
+    let world = k.xyz(point)
+    let velocity = k.xyz(speed)
+    let vv = k.dot(velocity, velocity)
+    let squared = factor(mut k, vv, 1.0 / 35.0)
+    let charge = k.clamp(squared, 0.0, 1.0)
+    let target = settings(mut k, data, 3)
+    let screen = settings(mut k, data, 4)
+    let radius = k.w(target)
+    let diameter = component4(mut k, screen, 2)
+    let zero = k.f(0.0)
+    let uv = if sprite { k.splat3(zero) } else {
+        let v = k.attribute4(0)
+        k.xyz(v)
+    }
+    let x = k.element(uv, 0)
+    let y = k.element(uv, 1)
+    let dx = k.mul(x, radius)
+    let dy = k.mul(y, radius)
+    let (clip, height) = project(mut k, data, world, dx, dy)
+    let pack = k.vec3(height, radius, charge)
+    let value = k.vec4(pack, zero)
+    let local = k.vec4(uv, zero)
+    let size: Option<bcompute.F32> = if sprite { .Some(diameter) } else { .None }
+    k.finish_vertex(clip, [local, value], size)
+}
+
+priv fn water_fragment(sprite: bool) -> bnaga.Module {
+    let k = bcompute.Kernel.fragment("surface_depth")
+    let local = k.attribute4(0)
+    let data = k.attribute4(1)
+    let zero = k.f(0.0)
+    let one = k.f(1.0)
+    let uv = k.xyz(local)
+    if sprite {
+        let (s, t) = k.point_coord()
+        let u = k.add(s, s)
+        let v = k.add(t, t)
+        let x = k.sub(u, one)
+        let y = k.sub(v, one)
+        uv = k.vec3(x, y, zero)
+    }
+    let rr = k.dot(uv, uv)
+    let outside = k.greater(rr, one)
+    k.discard_if(outside)
+    let centre = component4(mut k, data, 0)
+    let radius = component4(mut k, data, 1)
+    let charge = component4(mut k, data, 2)
+    let h2 = k.sub(one, rr)
+    let h = k.sqrt(h2)
+    let lift = k.mul(h, radius)
+    let z = k.add(centre, lift)
+    let value = k.vec3(z, charge, zero)
+    let output = k.vec4(value, one)
+    let scaled = factor(mut k, z, -DEPTH_SCALE)
+    let depth = bias(mut k, scaled, 0.5)
+    k.finish_fragment(output, .Some(depth))
+}
+
+priv struct Screen {
+    filter: bcompute.Sampler
+    surface: bcompute.Texture2D
+    u: bcompute.F32
+    v: bcompute.F32
+    du: bcompute.F32
+    dv: bcompute.F32
+}
+
+// A discontinuity is not a steep slope. Ignore the other side of an
+// object silhouette when recovering a surface normal from the depth field.
+priv fn slope(mut k: bcompute.Kernel, tex: Screen, z: bcompute.F32,
+              x: f32, y: f32) -> (bcompute.F32, bcompute.F32) {
+    let dx = factor(mut k, tex.du, x)
+    let dy = factor(mut k, tex.dv, y)
+    let u = k.add(tex.u, dx)
+    let v = k.add(tex.v, dy)
+    let sample = k.sample_base(tex.surface, tex.filter, u, v)
+    let depth = component4(mut k, sample, 0)
+    let change = k.sub(depth, z)
+    let length = k.abs(change)
+    let distance = factor(mut k, length, -0.33)
+    let weight = bias(mut k, distance, 1.0)
+    let keep = k.clamp(weight, 0.0, 1.0)
+    (k.mul(change, keep), keep)
+}
+
+priv fn draw_surface(mut k: bcompute.Kernel, tex: Screen, opaque: bcompute.Texture2D,
+                     z: bcompute.F32, speed: bcompute.F32, screen: bcompute.Vec4) -> bcompute.Vec3 {
+    let sx = k.f(0.0)
+    let sy = k.f(0.0)
+    let coverage = k.f(0.0)
+    let curvature = k.f(0.0)
+    for i in -1i32..=1 {
+        for j in -1i32..=1 {
+            if i == 0 && j == 0 { continue }
+            let (dh, weight) = slope(mut k, tex, z, i.to_f32(), j.to_f32())
+            let ax = factor(mut k, dh, -i.to_f32())
+            let ay = factor(mut k, dh, j.to_f32())
+            sx = k.add(sx, ax)
+            sy = k.add(sy, ay)
+            coverage = k.add(coverage, weight)
+            curvature = k.add(curvature, dh)
+        }
+    }
+    let distance = k.w(screen)
+    let h = factor(mut k, distance, 5.0)
+    let raw = k.vec3(sx, sy, h)
+    let n = unit(mut k, raw)
+    let nx = k.element(n, 0)
+    let ny = k.element(n, 1)
+    let nz = k.element(n, 2)
+    let shift_x = factor(mut k, nx, 2.4)
+    let shift_y = factor(mut k, ny, -2.4)
+    let offset_x = k.mul(shift_x, tex.du)
+    let offset_y = k.mul(shift_y, tex.dv)
+    let u = k.add(tex.u, offset_x)
+    let v = k.add(tex.v, offset_y)
+    let glass = k.sample_base(opaque, tex.filter, u, v)
+    let behind = k.xyz(glass)
+    let obstacle = k.w(glass)
+    let thickness = k.sub(z, obstacle)
+    let optical = k.clamp(thickness, 0.0, 64.0)
+    let decay = factor(mut k, optical, -0.115)
+    let transmittance = k.exp(decay)
+    let shallow = rgb(mut k, 0.27, 0.75, 0.84)
+    let under = k.mul3(behind, shallow)
+    let front = rgb(mut k, 0.001, 0.081, 0.173)
+    let sky = rgb(mut k, 0.003, 0.335, 0.406)
+    let view = bias(mut k, ny, 0.22)
+    let up = k.clamp(view, 0.0, 1.0)
+    let tint = mix(mut k, front, sky, up)
+    let amount = factor(mut k, transmittance, 0.8)
+    let water = mix(mut k, tint, under, amount)
+    let one = k.f(1.0)
+    let facing = k.sub(one, nz)
+    let glare = k.mul(facing, facing)
+    let light = rgb(mut k, -0.33, 0.59, 0.737)
+    let dot = k.dot(n, light)
+    let spec = k.clamp(dot, 0.0, 1.0)
+    for _ in 0..5 { spec = k.mul(spec, spec) }
+    let glint = factor(mut k, spec, 0.91)
+    let rim = factor(mut k, glare, 0.45)
+    let shine = k.add(glint, rim)
+    let pearl = rgb(mut k, 0.63, 0.87, 0.96)
+    let reflected = k.madd3(water, pearl, shine)
+    let missing = factor(mut k, coverage, -0.115)
+    let broken = k.add(one, missing)
+    let ridge = factor(mut k, curvature, -0.19)
+    let rough = k.add(broken, ridge)
+    let bubbles = k.clamp(rough, 0.0, 1.0)
+    let flow = factor(mut k, speed, 0.79)
+    let moving = bias(mut k, flow, 0.055)
+    let intensity = k.mul(bubbles, moving)
+    let foam = k.clamp(intensity, 0.0, 0.96)
+    mix(mut k, reflected, pearl, foam)
+}
+
+priv fn composite_fragment() -> bnaga.Module {
+    let k = bcompute.Kernel.fragment("water_light")
+    let data = k.uniform4("camera", UNIFORMS)
+    let opaque = k.texture_2d("opaque")
+    let surface = k.texture_2d("surface")
+    let filter = k.sampler("scene_sampler")
+    let coords = k.attribute4(0)
+    let u = component4(mut k, coords, 0)
+    let v = component4(mut k, coords, 1)
+    let screen = settings(mut k, data, 6)
+    let du = component4(mut k, screen, 0)
+    let dv = component4(mut k, screen, 1)
+    let tex = Screen { filter, surface, u, v, du, dv }
+    let sample = k.sample_base(surface, filter, u, v)
+    let z = component4(mut k, sample, 0)
+    let speed = component4(mut k, sample, 1)
+    let clear = k.f(-110.0)
+    let wet = k.greater(z, clear)
+    let water = draw_surface(mut k, tex, opaque, z, speed, screen)
+    let solid = k.sample_base(opaque, filter, u, v)
+    let dry = k.xyz(solid)
+    let color = k.choose3(wet, water, dry)
+    let one = k.f(1.0)
+    let rgba = k.vec4(color, one)
+    k.finish_fragment(rgba)
+}

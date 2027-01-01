@@ -1,0 +1,40 @@
+---- 1600x900 run 1
+Apple M1 Max  1000000 particles  112^3  4 x 1/240 s  reaction lag 2 ticks  feedback true
+water 152207.125 kg  0.150 m/cell  12.000 m/s/axis  MPM dt 0.041666668  fixed scale 256.0
+rotor 23769.629 kg  inertia 46969.527 kg m^2  generator true  pump true  target 75%  delay 45 ticks
+1600x900  840 offscreen ticks + draws  preroll 0  wall 11.080 ms/frame  90.25 fps
+GPU mean compute 9.952 ms  render 5.150 ms  latency 13.473 ms
+GPU completion interval median 10.514 ms  p95 14.010 ms  within 16.67 ms 821/839
+peak 26.020 rpm  4.310 turns  extracted 1001.421 kJ
+---- 1600x900 run 2
+Apple M1 Max  1000000 particles  112^3  4 x 1/240 s  reaction lag 2 ticks  feedback true
+water 152207.125 kg  0.150 m/cell  12.000 m/s/axis  MPM dt 0.041666668  fixed scale 256.0
+rotor 23769.629 kg  inertia 46969.527 kg m^2  generator true  pump true  target 75%  delay 45 ticks
+1600x900  840 offscreen ticks + draws  preroll 0  wall 10.290 ms/frame  97.18 fps
+GPU mean compute 9.891 ms  render 6.660 ms  latency 13.188 ms
+GPU completion interval median 10.427 ms  p95 13.930 ms  within 16.67 ms 837/839
+peak 26.020 rpm  4.310 turns  extracted 1001.421 kJ
+---- 1600x900 run 3
+Apple M1 Max  1000000 particles  112^3  4 x 1/240 s  reaction lag 2 ticks  feedback true
+water 152207.125 kg  0.150 m/cell  12.000 m/s/axis  MPM dt 0.041666668  fixed scale 256.0
+rotor 23769.629 kg  inertia 46969.527 kg m^2  generator true  pump true  target 75%  delay 45 ticks
+1600x900  840 offscreen ticks + draws  preroll 0  wall 10.383 ms/frame  96.32 fps
+GPU mean compute 9.915 ms  render 4.159 ms  latency 13.221 ms
+GPU completion interval median 10.554 ms  p95 13.766 ms  within 16.67 ms 836/839
+peak 26.020 rpm  4.310 turns  extracted 1001.421 kJ
+---- 1600x900 after 8s
+Apple M1 Max  1000000 particles  112^3  4 x 1/240 s  reaction lag 2 ticks  feedback true
+water 152207.125 kg  0.150 m/cell  12.000 m/s/axis  MPM dt 0.041666668  fixed scale 256.0
+rotor 23769.629 kg  inertia 46969.527 kg m^2  generator true  pump true  target 75%  delay 45 ticks
+1600x900  480 offscreen ticks + draws  preroll 480  wall 10.968 ms/frame  91.18 fps
+GPU mean compute 10.434 ms  render 4.946 ms  latency 13.841 ms
+GPU completion interval median 10.940 ms  p95 14.080 ms  within 16.67 ms 476/479
+peak 26.699 rpm  3.185 turns  extracted 803.093 kJ
+---- 1920x1080
+Apple M1 Max  1000000 particles  112^3  4 x 1/240 s  reaction lag 2 ticks  feedback true
+water 152207.125 kg  0.150 m/cell  12.000 m/s/axis  MPM dt 0.041666668  fixed scale 256.0
+rotor 23769.629 kg  inertia 46969.527 kg m^2  generator true  pump true  target 75%  delay 45 ticks
+1920x1080  840 offscreen ticks + draws  preroll 0  wall 10.340 ms/frame  96.71 fps
+GPU mean compute 9.898 ms  render 6.207 ms  latency 13.297 ms
+GPU completion interval median 10.448 ms  p95 13.792 ms  within 16.67 ms 836/839
+peak 26.020 rpm  4.310 turns  extracted 1001.421 kJ

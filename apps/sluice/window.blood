@@ -1,0 +1,175 @@
+namespace sluice
+
+priv fn resize(mut c: Canvas, d: bgpu.Device, renderer: Renderer, width: u32, height: u32)
+    needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
+    let next = canvas(d, renderer, width, height, true)?
+    let old = move c
+    c = move next
+    release(move old, d)
+}
+
+priv fn live(a: App) needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, bgpu.Gpu, bgpu_window.System, std.Log }
+    fails { bgpu_window.Error, bbox3d.WorldError, bgpu.Error, mpm.Invalid, std.sys.IoError } {
+    let label = count_label(a.particles)
+    let window = bgpu_window.Window.open(title: "bphysics   /   Sluice Gate    ·    $label particles",
+                                          width: a.width, height: a.height)?
+    defer window.close()
+    let instance = bgpu.Instance.from_env(window.handle().display)
+    defer instance.close()
+    let surface = instance.create_surface(window.handle())?
+    defer surface.close()
+    let adapter = instance.request_adapter(compatible_surface: .Some(surface), power_preference: .HighPerformance)?
+    defer adapter.close()
+    let mode = mpm.gpu.preferred(adapter)
+    let liquid = water(a.particles, mode, a.rebin, a.tile, a.lanes)?
+    let d = adapter.request_device(required_features: mpm.gpu.required(mode))?
+    defer d.close()
+    d.keep_errors()
+    let rig = make_rig()?
+    rig.pump = !a.finite
+    rig.load = !a.free
+    let sim = start(d, rig, a, liquid)?
+    defer sim.close()
+    let (width, height) = window.size()
+    let .Some(config) = surface.get_default_config(adapter, width, height) else {
+        fail bgpu.Error { kind: .Unavailable, message: "no usable presentation format" }
+    }
+    config.present_mode = .Fifo
+    let caps = surface.get_capabilities(adapter)
+    for format in caps.formats {
+        if format is .Bgra8UnormSrgb | .Rgba8UnormSrgb {
+            config.format = format
+            break
+        }
+    }
+    surface.configure(d, config)
+    let resources = bgpu.Scope.new()
+    defer resources.close(d)
+    let r = renderer(d, mut resources, config.format)?
+    let ui = overlay(d, mut resources, config.format)?
+    let c = canvas(d, r, width, height, true)?
+    defer release(move c, d)
+    let status = Status { paused: a.paused, feedback: !a.one_way, visible: !a.clean }
+    let start = std.perf.now_ns()
+    let state = Controls { status, previous: start, measure: start }
+    let frames = 0u64
+    let total_ticks = 0u64
+    let updates = 0u64
+    let cached = 0u64
+    let pending = true
+    let new_state = false
+    let late = 0u64
+    let previous_frame = 0u64
+    let first_frame = 0u64
+    describe(a, rig, liquid, adapter.get_info().name)?
+    while window.is_open() && (a.frames == 0 || frames < a.frames.to_u64()) {
+        let (w, h) = window.size()
+        let view = layout(std.num.max(1u32, w), std.num.max(1u32, h))
+        let paused = state.status.paused
+        while window.next_event() is .Some(e) {
+            event(mut state, mut rig, view, e)
+            pending = true
+        }
+        if paused != state.status.paused {
+            state.previous = std.perf.now_ns()
+            state.measure = state.previous
+            state.status.fps = 0.0
+            state.samples = 0
+            state.ticks = 0
+        }
+        if state.quit { break }
+        if w == 0 || h == 0 {
+            state.previous = std.perf.now_ns()
+            std.time.sleep(std.time.millis(35))
+            continue
+        }
+        if w != config.width || h != config.height {
+            config.width = w
+            config.height = h
+            surface.configure(d, config)
+            resize(mut c, d, r, w, h)?
+            pending = true
+        }
+        if state.status.paused && !pending && !state.single && a.frames == 0 {
+            // No command buffers or full-scene redraws on an idle pause.
+            std.time.sleep(std.time.millis(6))
+            continue
+        }
+        if state.reset {
+            sim.reset()?
+            rig = make_rig()?
+            rig.pump = !a.finite
+            rig.load = !a.free
+            state.previous = std.perf.now_ns()
+            state.remainder = 0.0
+            state.single = false
+            state.automatic = true
+            state.reset = false
+        }
+        let time = std.perf.now_ns()
+        if frames == 0 { state.previous = time }
+        let steps = integrate_time(mut state, time)
+        for _ in 0..steps {
+            if state.automatic { schedule(mut rig, a, sim.ticks()) }
+            tick(mut rig, mut sim)?
+        }
+        if steps > 0 {
+            pending = true
+            new_state = true
+            total_ticks += steps.to_u64()
+        }
+        let frame = try { surface.get_current_texture(d)? } catch { e => {
+            if e is .Lost | .Validation { fail bgpu.Error { kind: .DeviceLost, message: "presentation failed: $e" } }
+            if e is .Outdated { surface.configure(d, config) }
+            state.previous = std.perf.now_ns()
+            std.time.sleep(std.time.millis(15))
+            continue
+        } }
+        let target = d.create_view(frame.texture())
+        let encoder = d.create_command_encoder()
+        if pending {
+            let orbit = state.camera
+            orbit.panel = state.status.visible
+            upload(d, r, c, orbit, rig, sim)
+            refresh(mut ui, d, c, sim, rig, state.status, orbit.zoom)
+            draw(r, c, sim, target, mut encoder, ui)
+        } else {
+            present_filtered(r, c, target, mut encoder, ui)
+            cached += 1
+        }
+        let result = try bcompute.gpu.submit(d, move encoder)
+        frame.present(surface, d)
+        let _ = result?
+        let _ = try { d.poll(.Poll)? } catch { e =>
+            fail bgpu.Error { kind: .DeviceLost, message: e.text() }
+        }
+        let errors = d.take_errors()
+        if !errors.is_empty() { fail errors[0].clone() }
+        let now = std.perf.now_ns()
+        pending = false
+        if new_state {
+            updates += 1
+            new_state = false
+        }
+        if frames == 0 {
+            // Pipeline startup and the first drawable acquisition are not
+            // simulation time. Start the accumulator at the first present.
+            first_frame = now
+            state.previous = now
+            state.measure = now
+        }
+        if frames > 0 && now - previous_frame > 20000000 { late += 1 }
+        previous_frame = now
+        if frames > 0 && !state.status.paused { count_frame(mut state, now, steps) }
+        frames += 1
+    }
+    bcompute.gpu.wait(d)?
+    if frames > 1 && previous_frame > first_frame {
+        let rate = (frames - 1).to_f64() * 1.0e9 / (previous_frame - first_frame).to_f64()
+        let elapsed = (previous_frame - first_frame).to_f64() * 1.0e-9
+        let tps = total_ticks.to_f64() / elapsed
+        let unique = updates.to_f64() / elapsed
+        std.sys.Stdio.write_out("Fifo  ${c.w}x${c.h}  $frames presents  $total_ticks ticks  ${format_time(rate)} presents/s  ${format_time(tps)} ticks/s  $late intervals over 20 ms\n")?
+        std.sys.Stdio.write_out("$updates frames with fresh physics  ${format_time(unique)} updates/s  $cached cached composites\n")?
+    }
+}

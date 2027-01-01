@@ -1,0 +1,50 @@
+namespace sluice
+
+priv fn rotor(mut m: Model) {
+    let enamel = paint(0.84, 0.092, 0.017, 0.52)
+    let copper = paint(0.99, 0.265, 0.039, 0.56)
+    let steel = paint(0.39, 0.505, 0.55, 0.82)
+    let rubber = paint(0.017, 0.029, 0.044)
+    let iron = paint(0.064, 0.087, 0.102, 0.48)
+    let bright = paint(1.0, 0.58, 0.14, 0.54)
+    let centre = v(WHEEL_X, WHEEL_Y, CENTRE_Z)
+    let old = m.frame
+    m.part = 1.0
+    let frame = bbox3d.Transform { p: centre }
+    for i in 0..PADDLES {
+        m.frame = frame.mul(blade(i))
+        let h = blade_size()
+        block(mut m, bbox3d.Vec3.ZERO, h, enamel, 0.21)
+        block(mut m, v(h.x - 0.28, 0.0, 0.0), v(0.34, h.y + 0.04, h.z + 0.02), copper, 0.09)
+        for side in [-1.0f32, 1.0] {
+            let z = side * (PADDLE_Z + 1.52)
+            block(mut m, v(1.5, 0.0, z-side), v(1.02, 0.72, 0.87), iron, 0.09)
+            block(mut m, v(-4.2, 0.0, z), v(6.85, 0.57, 0.68), copper, 0.12)
+            block(mut m, v(-5.2, 0.0, z + side * 0.67), v(2.4, 0.18, 0.07), enamel)
+            ring(mut m, v(1.5, 0.0, z + side * 1.08), 0.37, 0.0, 0.09, steel, 8)
+            ring(mut m, v(-7.33, 0.0, z + side * 0.91), 0.25, 0.0, 0.08, rubber, 8)
+        }
+        for z in [-12.5f32, 0.0, 12.5] {
+            block(mut m, v(-4.6, 0.0, z), v(4.6, 0.43, 0.33), iron)
+        }
+    }
+    m.frame = frame
+    ring(mut m, bbox3d.Vec3.ZERO, SHAFT, 0.0, PADDLE_Z + 5.5, steel)
+    for z in [-12.5f32, 0.0, 12.5] {
+        ring(mut m, v(0.0, 0.0, z), 8.7, 7.9, 0.48, iron)
+    }
+    for side in [-1.0f32, 1.0] {
+        let z = side * (PADDLE_Z + 2.07)
+        ring(mut m, v(0.0, 0.0, z), 13.58, 11.55, 0.43, enamel, 96)
+        ring(mut m, v(0.0, 0.0, z + side * 0.40), 13.67, 12.96, 0.15, copper, 96)
+        ring(mut m, v(0.0, 0.0, z + side * 0.40), 11.61, 11.34, 0.13, bright, 96)
+        ring(mut m, v(0.0, 0.0, z), 4.2, 1.65, 0.59, enamel)
+        ring(mut m, v(0.0, 0.0, z + side * 0.53), 3.08, 1.68, 0.21, iron)
+        ring(mut m, v(0.0, 0.0, side * (PADDLE_Z + 5.58)), 1.92, 0.0, 0.19, copper)
+        // An asymmetric witness mark makes a full revolution easy to see.
+        block(mut m, v(0.75, 0.0, side * (PADDLE_Z + 5.82)), v(0.98, 0.22, 0.06), bright)
+        block(mut m, v(12.62, 0.0, z + side * 0.60), v(1.12, 0.36, 0.1), bright, 0.07)
+    }
+    m.frame = old
+    m.part = 0.0
+}

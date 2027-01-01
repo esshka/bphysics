@@ -1,0 +1,79 @@
+namespace mpm
+
+priv fn wall(mut k: bcompute.Kernel, coord: bcompute.U32, n: u32,
+             velocity: bcompute.Vec3, axis: u32) -> bcompute.F32 {
+    let v = k.element(velocity, axis)
+    let lo = k.u(2)
+    let hi = k.u(n - 2)
+    let zero = k.f(0.0)
+    let low = k.less(coord, lo)
+    let high = k.at_least(coord, hi)
+    let negative = k.greater(zero, v)
+    let positive = k.greater(v, zero)
+    let left = k.both(low, negative)
+    let right = k.both(high, positive)
+    let stop = k.either(left, right)
+    k.choose(stop, zero, v)
+}
+
+// This dispatch has one writer per node. Reinterpret the accumulator as
+// aligned vectors to read and clear it with one vector load/store each.
+priv fn drain(mut k: bcompute.Kernel, p: Plan, i: bcompute.U32) -> bcompute.Vec4 {
+    if p.opt.accumulation is .Float {
+        let grid = k.storage4("momentum", p.nodes())
+        let value = k.load4(grid.input, i)
+        let zero = k.f(0.0)
+        let empty = k.splat4(zero)
+        k.store4(grid.output, i, empty)
+        value
+    } else {
+        let grid = k.storage_i4("momentum", p.nodes())
+        let value = k.load_i4(grid, i)
+        let empty = k.zero_i4()
+        k.store_i4(grid, i, empty)
+        k.float4(value)
+    }
+}
+
+/// Normalize and clear momentum before any particle samples this grid.
+pub fn Plan.grid(p: Plan, field: Option<view Field> = .None, keep_mass: bool = false) -> bnaga.Module {
+    let k = bcompute.Kernel.new("grid", GRID_LANES)
+    let i = checked_lane(mut k, p.nodes())
+    let packed = drain(mut k, p, i)
+    let output = k.output4("velocity", p.nodes())
+    let contact = bind_field(mut k, p, field)
+    let m = k.w(packed)
+    let occupied = k.positive(m)
+    let zero = k.f(0.0)
+    k.branch(occupied, { mut b =>
+        let one = b.f(1.0)
+        let inv = b.div(one, m)
+        let q = b.xyz(packed)
+        let gravity = b.f(p.opt.gravity * p.opt.dt)
+        let g = b.vec3(zero, gravity, zero)
+        let speed = b.madd3(g, q, inv)
+        let v = b.clamp3(speed, -SPEED, SPEED)
+        let c = cell(mut b, i, p.opt.side)
+        if contact is .Some(binding) {
+            let tangent = project(mut b, binding, c, p, v)
+            v = b.clamp3(tangent, -SPEED, SPEED)
+        }
+        let x = wall(mut b, c.x, p.opt.side, v, 0)
+        let y = wall(mut b, c.y, p.opt.side, v, 1)
+        let z = wall(mut b, c.z, p.opt.side, v, 2)
+        let tangent = b.vec3(x, y, z)
+        let velocity = friction(mut b, p.opt.material, v, tangent, false)
+        let mass = zero
+        if keep_mass {
+            let scale = if p.opt.accumulation is .Float { 1.0f32 } else { 1.0 / p.scale }
+            let factor = b.f(scale)
+            mass = b.mul(m, factor)
+        }
+        let result = b.vec4(velocity, mass)
+        b.store4(output, i, result)
+    }, { mut b =>
+        let empty = b.splat4(zero)
+        b.store4(output, i, empty)
+    })
+    k.finish()
+}

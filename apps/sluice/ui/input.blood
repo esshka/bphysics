@@ -1,0 +1,123 @@
+namespace sluice
+
+priv struct Controls {
+    camera: Camera = Camera {}
+    status: Status = Status {}
+    pointer: Option<(f32, f32)> = .None
+    drag: Option<Action> = .None
+    single: bool = false
+    reset: bool = false
+    quit: bool = false
+    automatic: bool = true
+    previous: u64 = 0
+    remainder: f64 = 0.0
+    measure: u64 = 0
+    samples: u32 = 0
+    ticks: u32 = 0
+}
+
+priv fn target(mut control: Controls, mut rig: Rig, value: f32) {
+    control.automatic = false
+    change_gate(mut rig, value)
+}
+
+priv fn rotate(mut c: Camera, turn: f32, angle: f32) {
+    c.yaw += turn
+    c.pitch = std.f32.clamp(c.pitch + angle, 0.046, 1.37)
+}
+
+priv fn click(mut s: Controls, mut r: Rig, ui: Layout) {
+    let .Some(pos) = s.pointer else { return }
+    let action = if s.status.visible { hit(ui, pos.0, pos.1) } else { Action.Orbit }
+    s.drag = .Some(action)
+    match action {
+        .Load => r.load = !r.load
+        .Pump => r.pump = !r.pump
+        .Open => target(mut s, mut r, 1.0)
+        .Close => target(mut s, mut r, 0.0)
+        .Pause => s.status.paused = !s.status.paused
+        .Reset => s.reset = true
+        .Slide => target(mut s, mut r, slide(ui, pos.0))
+        .Orbit | .Panel => ()
+    }
+}
+
+priv fn event(mut s: Controls, mut r: Rig, ui: Layout, e: bgpu_window.Event) {
+    match e {
+        .CloseRequested | .Key { key: .Escape, pressed: true } => s.quit = true
+        .Key { key: .Space, pressed: true } => s.status.paused = !s.status.paused
+        .Key { key: .Char('N'), pressed: true } => {
+            s.status.paused = true
+            s.single = true
+        }
+        .Key { key: .Char('R'), pressed: true } => s.reset = true
+        .Key { key: .Char('P'), pressed: true } => r.pump = !r.pump
+        .Key { key: .Char('B'), pressed: true } => r.load = !r.load
+        .Key { key: .Char('G'), pressed: true } => {
+            let value = if r.target > 0.0 { 0.0f32 } else { 1.0f32 }
+            target(mut s, mut r, value)
+        }
+        .Key { key: .Char('H'), pressed: true } => {
+            s.status.visible = !s.status.visible
+            s.drag = .None
+        }
+        .Key { key: .Char('C'), pressed: true } => s.camera = Camera {}
+        .Key { key: .Char(digit), pressed: true } => {
+            if digit >= '0' && digit <= '4' { target(mut s, mut r, (digit - '0').to_f32() * 0.25) }
+        }
+        .Key { key: .Up, pressed: true } => {
+            let value = r.target + 0.05
+            target(mut s, mut r, value)
+        }
+        .Key { key: .Down, pressed: true } => {
+            let value = r.target - 0.05
+            target(mut s, mut r, value)
+        }
+        .Key { key: .Left, pressed: true } => rotate(mut s.camera, -0.085, 0.0)
+        .Key { key: .Right, pressed: true } => rotate(mut s.camera, 0.085, 0.0)
+        .MouseButton { button: .Left, pressed: true } => click(mut s, mut r, ui)
+        .MouseButton { button: .Left, pressed: false } => s.drag = .None
+        .MouseMoved { x, y } => {
+            s.status.hover = if s.status.visible { hit(ui, x, y) } else { .Orbit }
+            if s.drag is .Some(.Slide) { target(mut s, mut r, slide(ui, x)) }
+            if s.drag is .Some(.Orbit) && s.pointer is .Some(p) {
+                rotate(mut s.camera, (p.0 - x) * 0.005 / ui.scale, (y - p.1) * 0.005 / ui.scale)
+            }
+            s.pointer = .Some((x, y))
+        }
+        .Scrolled(dy) => s.camera.zoom = std.f32.clamp(s.camera.zoom * (dy * 0.068).exp(), 0.55, 3.35)
+        _ => ()
+    }
+}
+
+priv fn integrate_time(mut s: Controls, now: u64) -> u32 {
+    let seconds = (now - s.previous).to_f64() * 1.0e-9
+    s.previous = now
+    if s.status.paused {
+        if s.single {
+            s.single = false
+            return 1
+        }
+        return 0
+    }
+    // Discard long pauses from window moves and sleep. Each accepted tick
+    // still runs exactly four steps and consumes one complete feedback slot.
+    let accumulated = s.remainder + seconds * 60.0
+    let ticks = accumulated.floor()
+    s.remainder = accumulated - ticks
+    std.num.min(3u32, ticks.to_u32())
+}
+
+priv fn count_frame(mut s: Controls, now: u64, steps: u32) {
+    s.samples += 1
+    s.ticks += steps
+    let interval = now - s.measure
+    if interval >= 500000000 {
+        let per_second = 1.0e9 / interval.to_f64()
+        s.status.fps = (s.samples.to_f64() * per_second).to_f32()
+        s.status.ticks_per_second = (s.ticks.to_f64() * per_second).to_f32()
+        s.samples = 0
+        s.ticks = 0
+        s.measure = now
+    }
+}

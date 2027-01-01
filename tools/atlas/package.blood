@@ -1,0 +1,1 @@
+Package { name: "letterforms", src: ".", deps: [Dep { name: "text.font", source: .Blood }] }

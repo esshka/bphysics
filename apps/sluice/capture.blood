@@ -1,0 +1,56 @@
+namespace sluice
+
+priv fn capture(a: App, d: bgpu.Device, mut rig: Rig, mut sim: bphysics.gpu.System)
+    needs { std.sys.Stdio, std.sys.Fs, bgpu.Gpu, std.Log } fails { std.sys.IoError, bgpu.Error, bbox3d.WorldError, mpm.Invalid } {
+    let resources = bgpu.Scope.new()
+    defer resources.close(d)
+    let format: bgpu_types.TextureFormat = .Rgba8UnormSrgb
+    let r = renderer(d, mut resources, format)?
+    let c = canvas(d, r, a.width, a.height)?
+    defer release(move c, d)
+    let ui = overlay(d, mut resources, format)?
+    let status = Status { visible: !a.clean, feedback: !a.one_way, tour: a.tour }
+    let size = bgpu_types.Extent3d { width: a.width, height: a.height }
+    let color = resources.keep(d.create_texture(size: size, format: format,
+        usage: bgpu_types.TextureUsages.RENDER_ATTACHMENT | bgpu_types.TextureUsages.COPY_SRC))
+    let target = resources.keep(d.create_view(color))
+    if a.benchmark {
+        benchmark(a, d, mut rig, mut sim, r, c, target, mut ui, status)?
+        return
+    }
+    let bytes = a.width.to_u64() * a.height.to_u64() * 4
+    let buffer = resources.keep(d.create_buffer(size: bytes, usage: bgpu_types.BufferUsages.COPY_DST | bgpu_types.BufferUsages.MAP_READ))
+    let frames = if a.stream { a.frames } else { 1u32 }
+    for index in 0..frames {
+        let ticks = if a.stream { index * 2 } else { a.frames }
+        while sim.ticks() < ticks.to_u64() {
+            if a.tour {
+                direction(mut rig, sim.ticks())
+            } else { schedule(mut rig, a, sim.ticks()) }
+            tick(mut rig, mut sim)?
+        }
+        let orbit = if a.tour { tour_camera(sim.ticks(), !a.clean) } else { Camera { panel: !a.clean } }
+        refresh(mut ui, d, c, sim, rig, status, orbit.zoom)
+        upload(d, r, c, orbit, rig, sim)
+        let encoder = d.create_command_encoder()
+        draw(r, c, sim, target, mut encoder, ui)
+        encoder.copy_texture_to_buffer(color.as_image_copy(), .{ buffer, layout: .{ bytes_per_row: .Some(a.width * 4) } }, size)
+        let _ = bcompute.gpu.submit(d, move encoder)?
+        let rgba = d.read_buffer(buffer)?
+        let errors = d.take_errors()
+        if !errors.is_empty() { fail errors[0].clone() }
+        if a.snapshot is .Some(path) { save_ppm(path, a.width, a.height, rgba)? }
+        else { std.sys.Stdio.write_out(rgba)? }
+    }
+}
+
+priv fn save_ppm(path: str, width: u32, height: u32, rgba: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let ppm = std.bytes.Bytes.with_capacity(rgba.len())
+    ppm.push_str("P6\n$width $height\n255\n")
+    for i in 0..(rgba.len() / 4) {
+        ppm.push_byte(rgba[4 * i])
+        ppm.push_byte(rgba[4 * i + 1])
+        ppm.push_byte(rgba[4 * i + 2])
+    }
+    std.sys.Fs.write(path, ppm.into_vec())?
+}

@@ -1,0 +1,52 @@
+namespace sluice
+
+// Separable bilateral filter in orthographic cell units. Missing samples
+// have depth -128. Reject those and any distant surface behind the front.
+priv fn smooth_fragment(horizontal: bool) -> bnaga.Module {
+    let k = bcompute.Kernel.fragment(if horizontal { "smooth_x" } else { "smooth_y" })
+    let data = k.uniform4("camera", UNIFORMS)
+    let surface = k.texture_2d("water_depth")
+    let filter = k.sampler("depth_sampler")
+    let coords = k.attribute4(0)
+    let u = component4(mut k, coords, 0)
+    let v = component4(mut k, coords, 1)
+    let info = settings(mut k, data, 6)
+    let size = component4(mut k, info, if horizontal { 0 } else { 1 })
+    let item = k.sample_base(surface, filter, u, v)
+    let z = component4(mut k, item, 0)
+    let empty = k.f(-110.0)
+    let dry = k.greater(empty, z)
+    k.discard_if(dry)
+    let one = k.f(1.0)
+    let zero = k.f(0.0)
+    let amount = one
+    let depth = zero
+    let speed = component4(mut k, item, 1)
+    for i in -4i32..=4 {
+        if i == 0 { continue }
+        let offset = factor(mut k, size, i.to_f32() * 0.8)
+        let x = if horizontal { k.add(u, offset) } else { u }
+        let y = if horizontal { v } else { k.add(v, offset) }
+        let sample = k.sample_base(surface, filter, x, y)
+        let here = component4(mut k, sample, 0)
+        let diff = k.sub(here, z)
+        let squared = k.mul(diff, diff)
+        let slope = factor(mut k, squared, -0.072)
+        let range = k.add(one, slope)
+        let mask = k.clamp(range, 0.0, 1.0)
+        let a = k.f((-0.157 * (i*i).to_f32()).exp())
+        let weight = k.mul(mask, a)
+        let h = k.mul(diff, weight)
+        let vel = component4(mut k, sample, 1)
+        let value = k.mul(vel, weight)
+        amount = k.add(amount, weight)
+        depth = k.add(depth, h)
+        speed = k.add(speed, value)
+    }
+    let change = k.div(depth, amount)
+    let front = k.add(z, change)
+    let flow = k.div(speed, amount)
+    let pair = k.vec3(front, flow, zero)
+    let result = k.vec4(pair, one)
+    k.finish_fragment(result)
+}

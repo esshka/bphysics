@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>bphysics — Two-way physics in Blood</title>
+  <meta name="description" content="Compare three recorded runs of a million-particle sluice. bphysics connects GPU water in bcompute with moving rigid bodies in bbox3d.">
+  <meta name="theme-color" content="#080d15">
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+  <script src="runs.js" defer></script>
+  <script src="player.js" defer></script>
+</head>
+<body>
+<header>
+  <a class="brand" href="./index.html"><img src="mark.svg" alt="" width="26" height="26">bphysics</a>
+  <nav aria-label="Main"><a href="#results">Benchmarks</a><a href="../docs/integration.md">Docs</a><a href="../README.md">Source ↗</a></nav>
+</header>
+<main>
+  <section class="intro">
+    <p class="tag">MLS-MPM &nbsp; / &nbsp; RIGID BODIES</p>
+    <h1>Two-way physics in <a href="https://github.com/anomalyco/blood">Blood.</a></h1>
+    <p>One million water particles drive a wheel. Each moving blade redirects the flow. Compare three runs of the same sluice.</p>
+    <a class="button" href="#start">Run locally ↓</a>
+    <a class="more" href="../docs/integration.md">How it works ↗</a>
+  </section>
+  <figure aria-label="Recorded sluice experiments">
+    <div class="screen">
+      <video controls playsinline muted preload="metadata" poster="sluice.jpg" width="1280" height="800"
+             aria-label="Water falls from a raised gate onto a ten-blade wheel in the lower basin">
+        <source src="coupled.mp4" type="video/mp4">
+        <source src="coupled.webm" type="video/webm">
+        <a href="coupled.mp4">Download the recording</a>
+      </video>
+      <div class="transport" hidden>
+        <button id="toggle" type="button" aria-label="Play recording">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 3v18l16-9Z"/></svg>
+        </button>
+        <input id="seek" type="range" min="0" max="8" step="0.01" value="3.5" aria-label="Recording position in seconds">
+        <span id="time">3.5 / 8.0 s</span>
+        <button id="replay" type="button" aria-label="Replay from the start" title="Replay from the start">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5v6h6M4 11a8 8 0 1 1 2 7"/></svg>
+        </button>
+      </div>
+    </div>
+    <figcaption>
+      <div id="interactive" hidden>
+        <fieldset>
+          <legend class="tag">Recorded runs</legend>
+          <div class="modes">
+            <label><input type="radio" name="run" value="coupled" checked><span>Coupled</span></label>
+            <label><input type="radio" name="run" value="finite"><span>Pump off</span></label>
+            <label><input type="radio" name="run" value="one-way"><span>One-way</span></label>
+          </div>
+        </fieldset>
+        <p id="explain" aria-live="polite">The pump returns water to the upper tank. The flow keeps the wheel turning under load.</p>
+        <div class="metrics">
+          <div>Wheel speed<strong><span id="rpm">18.6</span> rpm</strong></div>
+          <div>Shaft power<strong><span id="power">60.8</span> kW</strong></div>
+        </div>
+        <svg class="chart" aria-hidden="true" viewBox="0 0 272 79">
+          <path d="M4 7H268M4 39H268M4 71H268" stroke="var(--line)"/>
+          <path id="trace" fill="none" stroke="var(--cyan)" stroke-width="2" stroke-linejoin="round"/>
+          <path id="cursor" stroke="var(--muted)" stroke-dasharray="3 3"/>
+          <circle id="sample" r="3.8" fill="var(--cyan)"/>
+        </svg>
+        <div class="axis"><span>0 s</span><span>Wheel speed</span><span>8 s</span></div>
+        <a class="data" href="../docs/benchmarks.md">Measured every 0.5 s ↗</a>
+      </div>
+      <div id="fallback">
+        <h2>Sluice recordings</h2>
+        <p>In a coupled run, the water turns the wheel and the blades push back. Turn off feedback and the wheel stays still.</p>
+        <a href="coupled.mp4">Coupled</a> · <a href="finite.mp4">Pump off</a> · <a href="one-way.mp4">One-way</a>
+      </div>
+    </figcaption>
+  </figure>
+  <section id="results">
+    <div>
+      <p class="tag">APPLE M1 MAX &nbsp; / &nbsp; METAL</p>
+      <h2>One million particles</h2>
+      <p>The native window showed 59.62 new simulation frames per second. Each tick advances bbox3d and four fluid substeps on a 112³ grid. The GPU returns 584 bytes of impulses and flow data per tick.</p>
+      <a href="../docs/benchmarks.md">Benchmark details ↗</a>
+    </div>
+    <div>
+      <table>
+        <caption>Uncapped physics and rendering</caption>
+        <thead><tr><th scope="col">Offscreen</th><th scope="col">ms / frame</th><th scope="col">FPS</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">1600 × 900</th><td>10.38</td><td>96.32</td></tr>
+          <tr><th scope="row">1920 × 1080</th><td>10.34</td><td>96.71</td></tr>
+        </tbody>
+      </table>
+      <p class="note">840 frames per run, including the instrument panel. Median of three runs at 900p and one run at 1080p.</p>
+    </div>
+  </section>
+  <section id="start">
+    <div>
+      <p class="tag">QUICK START</p>
+      <h2>Run the sluice</h2>
+      <p>Get the <a href="../README.md">source</a> and install <a href="https://github.com/anomalyco/blood/releases/tag/v0.0.30">Blood 0.0.30</a>, Clang and Make. Dependencies ship with the workspace. Run from the repository root.</p>
+      <p>Use <kbd>G</kbd> for the gate, <kbd>B</kbd> for the generator and <kbd>P</kbd> for the pump. Drag to orbit and scroll to zoom.</p>
+      <a href="../docs/sluice.md">All controls ↗</a>
+    </div>
+    <pre><code><em># Run the interactive demo</em>
+make all
+./build/sluice
+
+<em># Drain the reservoir once</em>
+./build/sluice --finite
+
+<em># Turn off rigid feedback</em>
+./build/sluice --one-way</code></pre>
+  </section>
+</main>
+<footer>
+  <a class="brand" href="./index.html"><img src="mark.svg" width="22" height="22" alt="">bphysics</a>
+  <nav aria-label="Ecosystem"><a href="https://github.com/esshka/bcompute">bcompute ↗</a><a href="https://github.com/Joseluk/bbox3d">bbox3d ↗</a></nav>
+</footer>
+</body>
+</html>

@@ -1,0 +1,129 @@
+namespace sluice
+
+/// Interactive water gate and unpowered bbox3d wheel. G switches gate, B toggles generator, Space pauses, R resets.
+@derive(cli.Command)
+pub struct App {
+    @cli.Command(short: "n", default: "1000000", help: "Water particles, 50000..1048576")
+    pub particles: u32
+    @cli.Command(default: "75", help: "Target gate opening in percent, 0..100")
+    pub gate: u32
+    @cli.Command(default: "45", help: "Keep gate closed for this many ticks before opening")
+    pub delay: u32
+    @cli.Command(default: "2", help: "Contact feedback latency in 60 Hz ticks, 1..3")
+    pub latency: u32
+    @cli.Command(default: "6", help: "Regroup particle indices every N substeps, 0 disables")
+    pub rebin: u32
+    @cli.Command(default: "4", help: "Local transfer tile width")
+    pub tile: u32
+    @cli.Command(default: "32", help: "Transfer workgroup size")
+    pub lanes: u32
+    @cli.Command(default: "0", help: "Ticks in diagnostics, benchmark or snapshot, frames in a stream or window")
+    pub frames: u32
+    @cli.Command(help: "Physics-only run with flow and impulse measurements")
+    pub diagnose: bool
+    @cli.Command(help: "Render one offscreen frame to PPM at --frames ticks")
+    pub snapshot: Option<str>
+    @cli.Command(help: "Write --frames raw RGBA frames to stdout at 30 fps")
+    pub stream: bool
+    @cli.Command(help: "Measure combined physics, rendering, and feedback without VSync")
+    pub benchmark: bool
+    @cli.Command(default: "0", help: "Start scoring after N coupled ticks (--benchmark only)")
+    pub preroll: u32
+    @cli.Command(help: "Record scripted gate actions and a moving camera (--snapshot or --stream)")
+    pub tour: bool
+    @cli.Command(default: "1600", help: "View width in pixels, a multiple of 64")
+    pub width: u32
+    @cli.Command(default: "900", help: "View height in pixels")
+    pub height: u32
+    @cli.Command(help: "Control experiment, skip applying the fluid reaction")
+    pub one_way: bool
+    @cli.Command(help: "Start with the generator disconnected")
+    pub free: bool
+    @cli.Command(help: "Start with the external return pump off")
+    pub finite: bool
+    @cli.Command(help: "Hide the instrument panel")
+    pub clean: bool
+    @cli.Command(help: "Open on pause")
+    pub paused: bool
+}
+
+priv fn check_args(a: App) fails { mpm.Invalid } {
+    if a.width < 640 || a.width > 4096 || a.height < 360 || a.height > 2304 || a.width % 64 != 0 {
+        fail mpm.Invalid { message: "width must be a multiple of 64 in 640..4096, height in 360..2304" }
+    }
+    if a.tour && !a.stream && a.snapshot.is_none() { fail mpm.Invalid { message: "--tour requires --stream or --snapshot" } }
+    if a.tour && (a.one_way || a.free || a.finite || a.gate != 75 || a.delay != 45) {
+        fail mpm.Invalid { message: "--tour scripts the gate and generator and requires the default feedback and pump" }
+    }
+    if a.preroll > 3600 || (a.preroll > 0 && !a.benchmark) {
+        fail mpm.Invalid { message: "use --preroll 0..3600 with --benchmark" }
+    }
+    if a.benchmark && (a.frames > 2048 || a.snapshot.is_some() || a.diagnose) {
+        fail mpm.Invalid { message: "--benchmark takes up to 2048 frames and excludes other modes" }
+    }
+    if a.diagnose && a.snapshot.is_some() { fail mpm.Invalid { message: "--diagnose excludes --snapshot" } }
+    if a.stream && (a.frames == 0 || a.frames > 2147483647 || a.snapshot.is_some() || a.diagnose || a.benchmark) {
+        fail mpm.Invalid { message: "--stream requires --frames and excludes other output modes" }
+    }
+    if a.particles < 50000 || a.particles > 1048576 { fail mpm.Invalid { message: "use 50000..1048576 particles" } }
+    if a.gate > 100 { fail mpm.Invalid { message: "gate opening must be 0..100" } }
+    if a.latency < 1 || a.latency > 3 { fail mpm.Invalid { message: "latency must be 1..3" } }
+}
+
+priv fn start(d: bgpu.Device, rig: Rig, a: App, liquid: bphysics.Liquid) -> bphysics.gpu.System
+    needs { bgpu.Gpu, std.Log } fails { bgpu.Error, mpm.Invalid } {
+    let field = channel(liquid.plan())?
+    let initial = reservoir(liquid)
+    let options = bphysics.gpu.Options { latency: a.latency, feedback: !a.one_way }
+    bphysics.gpu.System.open(d, liquid, initial, .Some(field), rig.shapes, options, .Some(return_pipe()))?
+}
+
+priv fn schedule(mut r: Rig, a: App, age: u64) {
+    if age == a.delay.to_u64() { change_gate(mut r, a.gate.to_f32() * 0.01) }
+}
+
+priv fn report_rigid(err: bbox3d.WorldError) -> str {
+    match err {
+        .StaleId => "stale body or joint ID"
+        .InvalidInput => "invalid numerical input"
+        .TooManyShapes => "too many shapes"
+        .NotStatic => "a static body is required"
+        .WrongJointType => "unexpected joint type"
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let args = try { cli.parse<App>(std.os.args())? } catch { usage => return cli.report(usage) }
+    provide { std.Unsafe } { provide { bgpu.Gpu, bgpu_window.System, std.Log.Null } {
+        try {
+            check_args(args)?
+            if args.snapshot.is_some() || args.stream || args.benchmark || args.diagnose {
+                offline(args)?
+            } else {
+                live(args)?
+            }
+            0
+        } catch {
+            mpm.Invalid { message } => {
+                std.sys.Stdio.eprintln("sluice: $message")
+                2
+            }
+            bgpu.Error { kind, message, .. } => {
+                std.sys.Stdio.eprintln("sluice: $kind $message")
+                1
+            }
+            bgpu_window.Error { message } => {
+                std.sys.Stdio.eprintln("sluice: $message")
+                1
+            }
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("sluice: output failed")
+                1
+            }
+            e => {
+                std.sys.Stdio.eprintln("sluice: bbox3d ${report_rigid(e)}")
+                1
+            }
+        }
+    } }
+}

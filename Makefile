@@ -1,0 +1,74 @@
+SHELL := /bin/bash
+BLOOD ?= blood
+ARGS ?=
+TICKS ?= 480
+WIDTH ?= 1600
+HEIGHT ?= 900
+VIDEO_FRAMES ?= 540
+VIDEO ?= out/bphysics-1m.mp4
+APP = build/bphysics.app/Contents
+
+.PHONY: all run check test bench audit app bundle snapshot video icon mac-app preview site-media
+.NOTPARALLEL:
+all: build/sluice
+
+build/sluice: workspace.blood $(shell find pkg apps vendor -name '*.blood')
+	mkdir -p build
+	$(BLOOD) build --release sluice.main -o $@
+
+run: all
+	./build/sluice $(ARGS)
+
+check:
+	$(BLOOD) check
+	$(BLOOD) lint pkg apps
+
+test:
+	$(BLOOD) test pkg/bphysics/units_tests.blood pkg/bphysics-gpu/contact_tests.blood --release
+
+bench: all
+	./build/sluice --benchmark --frames $(TICKS) --width $(WIDTH) --height $(HEIGHT) $(ARGS)
+
+audit: all
+	./build/sluice --diagnose --frames $(TICKS) $(ARGS)
+	./build/sluice --diagnose --frames $(TICKS) $(ARGS) --one-way
+	./build/sluice --diagnose --frames $(TICKS) $(ARGS) --gate 0
+
+mac-app: app
+
+app: all
+	mkdir -p $(APP)/MacOS $(APP)/Resources
+	cp apps/sluice/macos/Info.plist $(APP)/Info.plist
+	cp apps/sluice/macos/AppIcon.icns $(APP)/Resources/AppIcon.icns
+	cp apps/sluice/assets/OFL.txt $(APP)/Resources/Inter-OFL.txt
+	cp vendor/LICENSE $(APP)/Resources/bgpu-LICENSE
+	cp vendor/THIRD-PARTY-NOTICES.md $(APP)/Resources/bgpu-NOTICES.md
+	cp vendor/bbox3d/LICENSE $(APP)/Resources/bbox3d-LICENSE
+	cp vendor/bbox3d/THIRD-PARTY-NOTICES.md $(APP)/Resources/bbox3d-NOTICES.md
+	cp build/sluice $(APP)/MacOS/bphysics
+	codesign --force --sign - --timestamp=none build/bphysics.app
+	codesign --verify --strict build/bphysics.app
+
+bundle: app
+	mkdir -p out
+	ditto -c -k --keepParent build/bphysics.app out/bphysics-macos-arm64.zip
+
+snapshot: all
+	mkdir -p out
+	./build/sluice --frames 205 --snapshot out/sluice.ppm --width $(WIDTH) --height $(HEIGHT) $(ARGS)
+
+preview: video
+
+site-media: all
+	bash tools/site-media.sh
+
+video: WIDTH = 1920
+video: HEIGHT = 1080
+video: all
+	mkdir -p out
+	set -o pipefail && ./build/sluice --stream --tour --frames $(VIDEO_FRAMES) --width $(WIDTH) --height $(HEIGHT) $(ARGS) | ffmpeg -n -loglevel error \
+		-f rawvideo -pixel_format rgba -video_size $(WIDTH)x$(HEIGHT) -framerate 30 -i - \
+		-an -c:v libx264 -crf 16 -preset fast -threads 5 -pix_fmt yuv420p -movflags +faststart "$(VIDEO)"
+
+icon:
+	sh tools/icon.sh

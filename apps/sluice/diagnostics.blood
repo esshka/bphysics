@@ -1,0 +1,88 @@
+namespace sluice
+
+priv fn number(x: f32) -> str { std.text.fmt_f64_fixed(x.to_f64(), 3) }
+
+priv fn describe(a: App, r: Rig, liquid: bphysics.Liquid, name: str)
+    needs { std.sys.Stdio } fails { std.sys.IoError, bbox3d.WorldError } {
+    let w = liquid.options()
+    let kg = r.world.body_mass(r.wheel)?
+    let inertia = r.world.body_mass_data(r.wheel)?.inertia.cz.z
+    let mass = w.reference_volume * w.density
+    std.sys.Stdio.write_out("$name  ${w.particles} particles  ${w.side}^3  4 x 1/240 s  reaction lag ${a.latency} ticks  feedback ${!a.one_way}\n")?
+    std.sys.Stdio.write_out("water ${number(mass)} kg  ${number(w.cell_m)} m/cell  ${number(w.limit_m_s)} m/s/axis  MPM dt ${liquid.plan().options().dt}  fixed scale ${liquid.plan().scale()}\n")?
+    std.sys.Stdio.write_out("rotor ${number(kg)} kg  inertia ${number(inertia)} kg m^2  generator ${r.load}  pump ${r.pump}  target ${a.gate}%  delay ${a.delay} ticks\n")?
+}
+
+priv fn inspect(sim: bphysics.gpu.System) needs { std.sys.Stdio, bgpu.Gpu, std.Log }
+    fails { std.sys.IoError, mpm.Invalid, bgpu.Error } {
+    let particles = sim.snapshot()?
+    let water = sim.liquid()
+    let maximum = 0.0f32
+    let downstream = 0u64
+    let clipped = 0u64
+    let limited = 0u64
+    let lost = 0u64
+    let centre_x = 0.0f64
+    let centre_y = 0.0f64
+    let mean_j = 0.0f64
+    for p in particles {
+        let vel = bbox3d.Vec3.new(p.vx, p.vy, p.vz)
+        maximum = std.f32.max(maximum, water.to_velocity(vel).length())
+        if p.x > LIP { downstream += 1 }
+        if p.y < BED - 0.5 && p.x < LIP - 0.5 { lost += 1 }
+        if p.volume <= 0.50001 || p.volume >= 1.49999 { clipped += 1 }
+        if p.vx.abs() >= 7.999 || p.vy.abs() >= 7.999 || p.vz.abs() >= 7.999 { limited += 1 }
+        centre_x += p.x.to_f64()
+        centre_y += p.y.to_f64()
+        mean_j += p.volume.to_f64()
+    }
+    let count = particles.len().to_f64()
+    let x = number((centre_x / count).to_f32() * CELL)
+    let y = number((centre_y / count).to_f32() * CELL)
+    std.sys.Stdio.write_out("snapshot n=${particles.len()} downstream=$downstream in_bed=$lost speed_limited=$limited J_limited=$clipped J_mean=${number((mean_j/count).to_f32())} max_speed=${number(maximum)}m/s COM=($x,$y)m\n")?
+}
+
+priv fn diagnose(a: App, d: bgpu.Device, mut r: Rig, mut sim: bphysics.gpu.System)
+    needs { std.sys.Stdio, bgpu.Gpu, std.Log } fails { std.sys.IoError, bbox3d.WorldError, bgpu.Error, mpm.Invalid } {
+    let ticks = if a.frames == 0 { 480u32 } else { a.frames }
+    std.sys.Stdio.write_out("tick gate_pct rpm turns torque_Nm thrust_N power_kW energy_kJ tiles flow_m3_s input_kJ\n")?
+    let peak = 0.0f32
+    let start = std.perf.now_ns()
+    for i in 0..ticks {
+        schedule(mut r, a, sim.ticks())
+        tick(mut r, mut sim)?
+        peak = std.f32.max(peak, rpm(r).abs())
+        if (i+1) % 30 == 0 || i+1 == ticks {
+            std.sys.Stdio.write_out("${i+1} ${number(r.aperture*100.0)} ${number(rpm(r))} ${number(-r.turns)} ${number(-r.torque)} ${number(r.thrust)} ${number(r.power*0.001)} ${number(r.energy*0.001)} ${sim.tile_count()} ${number(r.flow)} ${number(r.pump_energy * 0.001)}\n")?
+        }
+    }
+    bcompute.gpu.wait(d)?
+    let ms = (std.perf.now_ns() - start).to_f64() * 0.000001 / ticks.to_f64()
+    std.sys.Stdio.write_out("CPU + GPU physics ${number(ms.to_f32())} ms/tick  peak ${number(peak)} rpm\n")?
+    std.sys.Stdio.write_out("returned samples ${r.discharged}  lift energy ${number(r.pump_energy * 0.001)} kJ\n")?
+    inspect(sim)?
+}
+
+priv fn offline(a: App) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, bgpu.Gpu, std.Log }
+    fails { std.sys.IoError, bbox3d.WorldError, bgpu.Error, mpm.Invalid } {
+    let instance = bgpu.Instance.from_env()
+    defer instance.close()
+    let adapter = instance.request_adapter(power_preference: .HighPerformance)?
+    defer adapter.close()
+    let mode = mpm.gpu.preferred(adapter)
+    let liquid = water(a.particles, mode, a.rebin, a.tile, a.lanes)?
+    let features = mpm.gpu.required(mode)
+    let timer = bgpu_types.Features.TIMESTAMP_QUERY
+    if a.benchmark && adapter.features().contains(timer) { features = features.union(timer) }
+    let d = adapter.request_device(required_features: features)?
+    defer d.close()
+    d.keep_errors()
+    let rig = make_rig()?
+    rig.pump = !a.finite
+    rig.load = !a.free
+    if !a.stream { describe(a, rig, liquid, adapter.get_info().name)? }
+    let sim = start(d, rig, a, liquid)?
+    defer sim.close()
+    if a.diagnose { diagnose(a, d, mut rig, mut sim)? }
+    else { capture(a, d, mut rig, mut sim)? }
+}

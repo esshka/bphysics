@@ -1,0 +1,169 @@
+namespace sluice
+
+priv const UI_BYTES: u64 = 393216
+
+@derive(Copy) priv struct Overlay {
+    pipeline: bgpu.RenderPipeline
+    atlas: bgpu.BindGroup
+    buffer: bgpu.Buffer
+    count: u64 = 0
+}
+
+priv fn overlay(d: bgpu.Device, mut scope: bgpu.Scope, format: bgpu_types.TextureFormat) -> Overlay
+    needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
+    let compressed = try { std.enc.base64_decode_vec(ATLAS, .Standard)? } catch {
+        std.Malformed { .. } => fail bgpu.Error { kind: .Validation, message: "malformed type atlas" }
+    }
+    let pixels = try { std.compress.deflate.inflate_zlib(compressed, .{ max_out: 393216 })? } catch {
+        _err => fail bgpu.Error { kind: .Validation, message: "damaged type atlas" }
+    }
+    let size = bgpu_types.Extent3d { width: 1024, height: 384 }
+    let texture = scope.keep(d.create_texture(size: size, format: .R8Unorm,
+        usage: bgpu_types.TextureUsages.TEXTURE_BINDING | bgpu_types.TextureUsages.COPY_DST))
+    d.write_texture(texture.as_image_copy(), pixels, .{ bytes_per_row: .Some(1024) }, size)
+    let sheet = scope.keep(d.create_view(texture))
+    let filter = scope.keep(d.create_sampler(mag_filter: .Linear, min_filter: .Linear))
+    let shader = pipeline(d, mut scope, .Overlay, panel_vertex(), panel_fragment(), format)?
+    let atlas = group(d, mut scope, shader, [
+        .{ binding: 0, resource: .TextureView(sheet) },
+        .{ binding: 1, resource: .Sampler(filter) },
+    ])?
+    let buffer = scope.keep(d.create_buffer(size: UI_BYTES,
+        usage: bgpu_types.BufferUsages.VERTEX | bgpu_types.BufferUsages.COPY_DST))
+    Overlay { pipeline: shader, atlas, buffer }
+}
+
+priv fn panel_vertex() -> bnaga.Module {
+    let k = bcompute.Kernel.vertex("panel")
+    let clip = k.attribute4(0)
+    let local = k.attribute4(1)
+    let ink = k.attribute4(2)
+    k.finish_vertex(clip, [local, ink])
+}
+
+priv fn panel_fragment() -> bnaga.Module {
+    let k = bcompute.Kernel.fragment("instruments")
+    let atlas = k.texture_2d("glyphs")
+    let filter = k.sampler("glyph_filter")
+    let a = k.attribute4(0)
+    let b = k.attribute4(1)
+    let x = component4(mut k, a, 0)
+    let y = component4(mut k, a, 1)
+    let z = component4(mut k, a, 2)
+    let w = k.w(a)
+    let r = k.w(b)
+    let zero = k.f(0.0)
+    let text = k.greater(zero, r)
+    let sample = k.sample_base(atlas, filter, x, y)
+    let sdf = component4(mut k, sample, 0)
+    let delta = bias(mut k, sdf, -0.5)
+    let contrast = k.mul(delta, z)
+    let coverage = k.add(contrast, w)
+    let ax = k.abs(x)
+    let ay = k.abs(y)
+    let u = k.sub(ax, z)
+    let v = k.sub(ay, w)
+    let dx = k.clamp(u, 0.0, 65536.0)
+    let dy = k.clamp(v, 0.0, 65536.0)
+    let xx = k.mul(dx, dx)
+    let yy = k.mul(dy, dy)
+    let squared = k.add(xx, yy)
+    let distance = k.sqrt(squared)
+    let limit = bias(mut k, r, 0.5)
+    let edge = k.sub(limit, distance)
+    let mask = k.choose(text, coverage, edge)
+    let alpha = k.clamp(mask, 0.0, 1.0)
+    let color = k.xyz(b)
+    let rgba = k.vec4(color, alpha)
+    k.finish_fragment(rgba)
+}
+
+priv struct Ink {
+    width: f32
+    height: f32
+    scale: f32
+    vertices: Vec<f32>
+}
+
+priv fn point(mut m: Ink, x: f32, y: f32, u: f32, w: f32, a: f32, b: f32, ink: bbox3d.Vec3, r: f32) {
+    let px = 2.0 * x / m.width - 1.0
+    let py = 1.0 - 2.0 * y / m.height
+    for value in [px, py, 0.0, 1.0, u, w, a, b, ink.x, ink.y, ink.z, r] { m.vertices.push(value) }
+}
+
+// With zero glyph contrast the fourth component alone controls opacity.
+// Fade the image behind the instruments during a close-up in the same draw.
+priv fn shade_band(mut m: Ink, start: f32, end: f32, opacity: f32) {
+    let ink = v(0.003, 0.009, 0.015)
+    for i in [0u32, 1, 2, 2, 1, 3] {
+        let x = if i % 2 == 0 { 0.0f32 } else { m.width }
+        let y = if i < 2 { start } else { end }
+        let alpha = if i < 2 { opacity } else { 0.0f32 }
+        point(mut m, x, y, 0.0, 0.0, 0.0, alpha, ink, -1.0)
+    }
+}
+
+priv fn shape(mut m: Ink, x: f32, y: f32, hx: f32, hy: f32, r: f32, ux: f32, uy: f32, ink: bbox3d.Vec3) {
+    let pad = 1.0 / m.scale
+    for i in [0u32, 1, 2, 2, 1, 3] {
+        let u = if i % 2 == 0 { -hx - pad } else { hx + pad }
+        let v = if i < 2 { -hy - pad } else { hy + pad }
+        point(mut m, x + ux * u - uy * v, y + uy * u + ux * v, u * m.scale, v * m.scale,
+              (hx - r) * m.scale, (hy - r) * m.scale, ink, r * m.scale)
+    }
+}
+
+priv fn rect(mut m: Ink, left: f32, top: f32, width: f32, height: f32, radius: f32, ink: bbox3d.Vec3) {
+    shape(mut m, left + width*0.5, top + height*0.5, width*0.5, height*0.5, radius, 1.0, 0.0, ink)
+}
+
+priv fn disc(mut m: Ink, x: f32, y: f32, radius: f32, ink: bbox3d.Vec3) {
+    shape(mut m, x, y, radius, radius, radius, 1.0, 0.0, ink)
+}
+
+priv fn line(mut m: Ink, x1: f32, y1: f32, x2: f32, y2: f32, thickness: f32, ink: bbox3d.Vec3) {
+    let dx = x2 - x1
+    let dy = y2 - y1
+    let length = dx.hypot(dy)
+    if length < 0.01 { return }
+    let r = 0.5 * thickness
+    shape(mut m, (x1+x2)*0.5, (y1+y2)*0.5, length*0.5 + r, r, r, dx/length, dy/length, ink)
+}
+
+priv fn glyph(code: u32) -> u64 {
+    if code >= 32 && code <= 126 { return code.to_u64() - 32 }
+    if code == 179 { return 95 }
+    31
+}
+
+priv fn text_width(label: str, em: f32, tracking: f32 = 0.0) -> f32 {
+    let advance = 0.0f32
+    for ch in label.chars() { advance += ADVANCE[glyph(ch)] * (em / 42.0) + tracking }
+    advance - tracking
+}
+
+priv fn label(mut m: Ink, text: str, left: f32, baseline: f32, em: f32, ink: bbox3d.Vec3,
+              bold: f32 = 0.35, tracking: f32 = 0.0) {
+    let step = em / 42.0
+    let distance = step * m.scale
+    let bias = 0.49 + bold * distance
+    let pen = left
+    for ch in text.chars() {
+        let i = glyph(ch)
+        if i != 0 {
+            let col = (i % 16).to_f32() * 64.0
+            let row = (i / 16).to_f32() * 64.0
+            for corner in [0u32, 1, 2, 2, 1, 3] {
+                let u = if corner % 2 == 0 { 1.0f32 } else { 63.0f32 }
+                let v = if corner < 2 { 1.0f32 } else { 63.0f32 }
+                point(mut m, pen + (u-8.0)*step, baseline + (v-45.0)*step,
+                      (col+u)/1024.0, (row+v)/384.0, distance*10.0, bias, ink, -1.0)
+            }
+        }
+        pen += ADVANCE[i] * step + tracking
+    }
+}
+
+priv fn aligned(mut m: Ink, text: str, right: f32, y: f32, em: f32, ink: bbox3d.Vec3, bold: f32 = 0.35) {
+    label(mut m, text, right - text_width(text, em), y, em, ink, bold)
+}

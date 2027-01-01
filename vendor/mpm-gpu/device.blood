@@ -1,0 +1,19 @@
+namespace mpm.gpu
+
+/// The Metal defaults are measured on Apple silicon. Other backends start
+/// with the portable direct kernel until measurements justify changing it.
+pub fn preferred(a: bgpu.Adapter) -> mpm.Accumulation {
+    if a.get_info().backend is .Metal {
+        if a.features().contains(bgpu_types.Features.SUBGROUP) { return .Subgroup }
+        return .Tiled
+    }
+    .Fixed
+}
+
+pub fn required(mode: mpm.Accumulation) -> bgpu_types.Features {
+    match mode {
+        .Float => bgpu_types.Features.SHADER_FLOAT32_ATOMIC
+        .Subgroup => bgpu_types.Features.SUBGROUP
+        .Tiled | .Fixed => bgpu_types.Features {}
+    }
+}
