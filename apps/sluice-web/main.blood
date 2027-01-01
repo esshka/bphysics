@@ -1,0 +1,8 @@
+namespace sluice_web
+
+/// Starts the sluice from JavaScript through WebAssembly.promising.
+@export("sluice_run") pub fn run(particles: u32, width: u32, height: u32, ticks: u32) -> u32 {
+    provide { std.Unsafe } { provide { bgpu.Gpu, bgpu_window.System, std.Log.Null, std.sys.SystemFs, sluice.Page } {
+        sluice.run_in_page(particles, width, height, ticks).to_u32()
+    } }
+}

@@ -1,0 +1,39 @@
+:root {
+  color-scheme: dark;
+  --red: #ff5968;
+  --line: #293343;
+  --muted: #adb9cb;
+  --cyan: #50def5;
+  --mono: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+}
+* {box-sizing: border-box}
+html, body {height: 100%; margin: 0}
+body {background: #080d15 url(../sluice.jpg) center / cover; color: #f6f8ff; font: 16px/1.6 system-ui, sans-serif; display: grid; place-items: center; overflow: hidden}
+body.running {background: #080d15}
+#stage {position: fixed; inset: 0}
+canvas {display: block; width: 100%; height: 100%; touch-action: none; outline: none; visibility: hidden}
+.running canvas {visibility: visible}
+a {color: inherit}
+:focus-visible, label:has(:focus-visible) span {outline: 2px solid var(--cyan); outline-offset: 3px}
+#card {position: relative; width: min(92%, 420px); max-height: 96%; overflow: auto; padding: 28px; background: #0b121dee; border: 1px solid var(--line); border-radius: 14px}
+.brand {display: flex; align-items: center; gap: 10px; font: bold 20px var(--mono); letter-spacing: -1px; text-decoration: none}
+h1 {font-size: 40px; letter-spacing: -.055em; line-height: 1.08; margin: 22px 0 12px}
+p {color: var(--muted); margin: 0 0 20px}
+fieldset {margin: 0; padding: 0; border: 0}
+legend {padding: 0; margin-bottom: 8px; font-size: 14px; color: var(--muted)}
+.sizes {display: flex; gap: 3px; background: #070d16; border-radius: 8px; padding: 4px}
+label {flex: 1; cursor: pointer}
+label input {position: absolute; width: 1px; height: 1px; opacity: 0}
+label span {display: block; text-align: center; font-weight: 600; font-size: 14px; padding: 9px 0; color: var(--muted); border-radius: 5px}
+label:hover span {color: white}
+label input:checked + span {background: #28374a; color: white}
+button {cursor: pointer; font: 700 16px system-ui, sans-serif; border: 0; border-radius: 7px}
+#start {width: 100%; margin: 18px 0 14px; padding: 13px; background: var(--red); color: #12070b}
+#start:hover {background: #ff8290}
+#start:disabled {background: #28374a; color: var(--muted); cursor: default}
+#status {font-size: 14px; margin: 0; overflow-wrap: anywhere}
+#links {font-size: 13px; margin: 14px 0 0}
+#status.failed {color: #ffc775}
+#touch {position: fixed; inset: auto 0 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 10px 10px max(10px, env(safe-area-inset-bottom))}
+#touch button {padding: 11px 13px; font-size: 14px; font-weight: 600; color: white; background: #1a2636e6; border: 1px solid var(--line)}
+[hidden] {display: none !important}

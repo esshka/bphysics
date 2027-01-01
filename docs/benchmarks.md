@@ -64,6 +64,21 @@ Physics takes 1.12 ms of GPU time per tick and the water, shadows and instrument
 
 The vendored bcompute now picks its `packed` transfers on NVIDIA with Vulkan. The previous snapshot used plain atomics there and took 10.69 ms per frame, or 93.55 FPS, in a single run. Physics alone without the pump went from 12.1 to 1.12 ms per tick. The flow stays the same within rounding. Over eight seconds without the pump the peak went from 19.662 to 19.645 rpm and the samples beyond the lip from 811,189 to 811,173. The Metal default did not change. Forced on this GPU, it printed identical traces with both snapshots for 240 ticks. We have not repeated the M1 Max runs.
 
+## In a browser
+
+The [live page](sluice.md#in-a-browser) on the same RTX 4080 SUPER in Chrome 159, physics only. The native column repeats the pump-on trace at one million particles.
+
+| 480 ticks | Chrome, 250,000 | Chrome, 1,000,000 | Native, 1,000,000 |
+| --- | ---: | ---: | ---: |
+| Time per tick | 2.57 ms | 2.95 ms | 1.46 ms |
+| Peak wheel speed | 22.741 rpm | 23.555 rpm | 23.687 rpm |
+| Turns | 1.911 | 1.961 | 1.964 |
+| Samples returned by the pump | 236,799 | 938,521 | 939,533 |
+
+Chrome times are medians of three runs, the native time is one run. A quarter of the particles saves little in Chrome. Most of a tick there is probably the trip of the forces back to the page. Drawing included, the page kept 60 ticks/s on a 165 Hz display at both sizes. Chrome's four transfer modes printed the same values after 300 ticks. The browser compiles the shaders differently from Vulkan, which probably explains the small difference from the native run.
+
+Firefox 162 reached 3.43 ms per tick with 250,000 particles over 300 ticks, in a visible window. Firefox reports finished GPU work only every 100 ms or on a submission, so the page submits empty work while it waits. Without that a tick took 51 ms. Safari and other GPUs have not been tested. See the [raw output](measurements/browser-rtx4080s.txt).
+
 ## Comparison with other engines
 
 The sluice without the return pump, physics only, on the RTX 4080 SUPER. The [ports](../bench) rebuild the scene from the constants of the demo: reservoir, static bed, prescribed gate and the ten-blade wheel on a free hinge with the same mass, inertia, generator load and damping. Each tick advances 1/60 s. Times are wall clock over 480 ticks including Python, submission and a final synchronization, without compilation. Each cell is the median of three interleaved runs in new processes.

@@ -49,6 +49,21 @@ The upper right shows elapsed simulation time, measured physics ticks per second
 
 With `--one-way`, the blades still block water and the GPU measures the impulses. The rotor never receives them and stays at rest. With `--free`, it still receives impulses but starts with the generator disconnected. The hinge has no motor in either mode.
 
+## In a browser
+
+The [live page](https://esshka.github.io/bphysics/live/) runs the same program. Blood compiles it to WebAssembly, bnaga writes the shaders as WGSL, and bgpu calls WebGPU. The rigid world runs on the page's main thread. [sluice-web](../apps/sluice-web/main.blood) is the entry point, and [page.blood](../apps/sluice/page.blood) gets the time from the page and writes text to its console.
+
+The program waits for the GPU and for the next frame as it does natively. The browser must be able to suspend WebAssembly for that (JSPI), which Chrome and Edge do from version 137, Firefox from 153 and Safari from 27. Older browsers get a message and the recordings.
+
+Mouse and keys work as above. Escape leaves the scene. Small screens hide the panel and show buttons instead. Two parameters help with measurements.
+
+| Address | Effect |
+| --- | --- |
+| `live/?particles=1000000` | Preselect 100000, 250000, 500000 or 1000000 particles |
+| `live/?trace=480` | Print the table of `--diagnose --frames 480` to the console instead of drawing |
+
+The NVIDIA and Apple defaults of the native solver need the WebGPU feature `subgroups`. Without it they fall back to a tiled transfer. All other GPUs use the portable one, and so does Firefox, which does not name the GPU. The integer deposits are the same in every mode.
+
 ## Capture
 
 Use `make video` to record a guided run with close-ups, generator switching, a closure and a second opening. The simulation determines wheel motion, flow and output. A capture starts at tick zero. To render a single frame 6.5 seconds into the tour, use

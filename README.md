@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://esshka.github.io/bphysics/"><strong>Live page</strong></a> ·
+  <a href="https://esshka.github.io/bphysics/live/"><strong>Run in your browser</strong></a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/integration.md">Engine API</a> ·
   <a href="docs/sluice.md">Demo guide</a> ·
@@ -29,7 +29,9 @@ The sluice demo lets you change the gate opening, disconnect the generator and s
 
 ## Quick start
 
-Install [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30), a compatible Clang and Make. Runtime dependencies are [vendored](vendor/README.md). Run from the repository root.
+Try the [live sluice](https://esshka.github.io/bphysics/live/) without installing anything. It is the same program compiled to WebAssembly and needs WebGPU in Chrome or Edge 137, Firefox 153, Safari 27 or newer.
+
+To run it natively, install [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30), a compatible Clang and Make. Runtime dependencies are [vendored](vendor/README.md). Run from the repository root.
 
 ```sh
 make all
@@ -134,9 +136,10 @@ The API uses metres, seconds and kilograms. Call `System.advance` once per tick.
 | [bphysics](pkg/bphysics) | SI units, water parameters, collider proxies, reactions and pump geometry |
 | [bphysics-gpu](pkg/bphysics-gpu) | Moving contact, grid tiles, impulse reduction and delayed feedback |
 | [sluice](apps/sluice) | Rigid mechanism, reservoir, native window, instruments and capture |
+| [sluice-web](apps/sluice-web) | Entry point of the sluice as a WebAssembly module for the live page |
 | [shaders](apps/sluice/shaders) | Typed bnaga builders for shadows, filtered water depth, normals, foam and refraction |
 | [vendor](vendor/README.md) | Pinned bcompute, bbox3d, bgpu and bnaga sources with local transfer extensions |
-| [site](site) | Static GitHub Pages comparison player and recorded measurements |
+| [site](site) | Static GitHub Pages site with the comparison player, recorded measurements and the live page |
 
 ## Verification and limits
 
@@ -154,6 +157,8 @@ The machine is [procedural geometry](apps/sluice/model). The instrument panel us
 
 ## GitHub Pages
 
-Open the [live page](https://esshka.github.io/bphysics/) or [site/index.html](site/index.html) locally to switch between synchronized recordings and inspect wheel speed and shaft power. The page uses checked-in media and runs without a build step. To refresh the recordings, measurements and README strip on a GPU machine, run `make site-media` with FFmpeg, libx264 and libvpx-vp9.
+Open the [published page](https://esshka.github.io/bphysics/) or [site/index.html](site/index.html) locally to switch between synchronized recordings and inspect wheel speed and shaft power. The page uses checked-in media and runs without a build step. To refresh the recordings, measurements and README strip on a GPU machine, run `make site-media` with FFmpeg, libx264 and libvpx-vp9.
+
+The [live sluice](https://esshka.github.io/bphysics/live/) is a checked-in build too. Run `make web` after changing the demo or its packages. It needs `wasm-ld`, on the path or in `BLOOD_WASM_LD`. Serve `site/` over HTTP to try it, e.g. with `python -m http.server -d site`. See [the sluice in a browser](docs/sluice.md#in-a-browser).
 
 Select **Settings → Pages → GitHub Actions** and run [Deploy GitHub Pages](.github/workflows/pages.yml) on `main`. Further changes to `site/` or the workflow on `main` trigger deployment. The [Pages workflow](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) publishes only `site/` and resolves the source and guide links against the current repository.
