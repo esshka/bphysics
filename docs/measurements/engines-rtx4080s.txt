@@ -1,0 +1,53 @@
+ 1000000 bphysics  4 steps           1.141
+ 1000000 genesis   4 steps          13.347
+ 1000000 newton    2 steps          86.867
+ 1000000 newton    1 step           57.988
+ 1000000 physx     16 iterations    22.973
+ 1000000 physx     4 iterations     10.972
+ 1000000 bphysics  4 steps           1.118
+ 1000000 genesis   4 steps          13.339
+ 1000000 newton    2 steps          86.163
+ 1000000 newton    1 step           58.109
+ 1000000 physx     16 iterations    22.901
+ 1000000 physx     4 iterations     10.961
+ 1000000 bphysics  4 steps           1.120
+ 1000000 genesis   4 steps          13.827
+ 1000000 newton    2 steps          86.906
+ 1000000 newton    1 step           58.214
+ 1000000 physx     16 iterations    23.006
+ 1000000 physx     4 iterations     10.979
+
+                                   ms/tick      min      max  x real time  peak rpm   turns
+ 1000000 bphysics  4 steps           1.120    1.118    1.141        14.88     19.64   1.131
+ 1000000 genesis   4 steps          13.347   13.339   13.827         1.25     20.56   0.874
+ 1000000 newton    2 steps          86.867   86.163   86.906         0.19     16.87   0.776
+ 1000000 newton    1 step           58.109   57.988   58.214         0.29     15.69   0.735
+ 1000000 physx     16 iterations    22.973   22.901   23.006         0.73     10.70   0.403
+ 1000000 physx     4 iterations     10.972   10.961   10.979         1.52      5.97  -0.027
+
+  250000 bphysics  4 steps           0.453
+  250000 genesis   4 steps           5.193
+  250000 newton    2 steps          48.271
+  250000 newton    1 step           32.382
+  250000 physx     16 iterations     5.322
+  250000 physx     4 iterations      3.356
+  250000 bphysics  4 steps           0.451
+  250000 genesis   4 steps           5.237
+  250000 newton    2 steps          48.534
+  250000 newton    1 step           32.373
+  250000 physx     16 iterations     5.308
+  250000 physx     4 iterations      3.358
+  250000 bphysics  4 steps           0.451
+  250000 genesis   4 steps           5.093
+  250000 newton    2 steps          47.564
+  250000 newton    1 step           32.173
+  250000 physx     16 iterations     5.270
+  250000 physx     4 iterations      3.359
+
+                                   ms/tick      min      max  x real time  peak rpm   turns
+  250000 bphysics  4 steps           0.451    0.451    0.453        36.95     19.10   1.038
+  250000 genesis   4 steps           5.193    5.093    5.237         3.21     18.89   0.854
+  250000 newton    2 steps          48.271   47.564   48.534         0.35     10.59   0.406
+  250000 newton    1 step           32.373   32.173   32.382         0.51     10.38   0.162
+  250000 physx     16 iterations     5.308    5.270    5.322         3.14     11.96   0.424
+  250000 physx     4 iterations      3.358    3.356    3.359         4.96      8.44   0.191

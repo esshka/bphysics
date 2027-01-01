@@ -76,14 +76,23 @@
   </figure>
   <section id="results">
     <div>
-      <p class="tag">APPLE M1 MAX &nbsp; / &nbsp; METAL</p>
+      <p class="tag">UNCAPPED PHYSICS AND RENDERING</p>
       <h2>One million particles</h2>
-      <p>The native window showed 59.62 new simulation frames per second. Each tick advances bbox3d and four fluid substeps on a 112³ grid. The GPU returns 584 bytes of impulses and flow data per tick.</p>
+      <p>Each tick advances bbox3d and four fluid substeps on a 112³ grid. The GPU returns 584 bytes of impulses and flow data per tick.</p>
+      <p>On the M1 Max the native window showed 59.62 new simulation frames per second.</p>
       <a href="../docs/benchmarks.md">Benchmark details ↗</a>
     </div>
     <div>
       <table>
-        <caption>Uncapped physics and rendering</caption>
+        <caption>RTX 4080 SUPER, Vulkan</caption>
+        <thead><tr><th scope="col">Offscreen</th><th scope="col">ms / frame</th><th scope="col">FPS</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">1600 × 900</th><td>1.84</td><td>543.98</td></tr>
+          <tr><th scope="row">1920 × 1080</th><td>1.90</td><td>525.93</td></tr>
+        </tbody>
+      </table>
+      <table>
+        <caption>Apple M1 Max, Metal</caption>
         <thead><tr><th scope="col">Offscreen</th><th scope="col">ms / frame</th><th scope="col">FPS</th></tr></thead>
         <tbody>
           <tr><th scope="row">1600 × 900</th><td>10.38</td><td>96.32</td></tr>
@@ -91,6 +100,39 @@
         </tbody>
       </table>
       <p class="note">840 frames per run, including the instrument panel. Median of three runs at 900p and one run at 1080p.</p>
+    </div>
+  </section>
+  <section id="comparison">
+    <div>
+      <p class="tag">RTX 4080 SUPER &nbsp; / &nbsp; PHYSICS ONLY</p>
+      <h2>Next to other engines</h2>
+      <p>The same sluice, wheel and load with the pump off. Times cover 1/60 s of simulation. Genesis uses the same method, step and grid spacing. PhysX and Newton solve the water differently.</p>
+      <p>We wrote the ports, and no run is a reference for the true wheel speed. bphysics covers one liquid, the others are general engines.</p>
+      <a href="../docs/benchmarks.md#comparison-with-other-engines">Scene, settings and limits ↗</a>
+    </div>
+    <div>
+      <table class="bars">
+        <caption>Time per tick, one million particles</caption>
+        <tbody>
+          <tr class="ours"><th scope="row">bphysics</th><td><span class="bar" style="--size:0.0193"></span><b>1.12 ms</b></td></tr>
+          <tr><th scope="row">PhysX, 4 it.</th><td><span class="bar" style="--size:0.189"></span><b>10.97 ms</b></td></tr>
+          <tr><th scope="row">Genesis</th><td><span class="bar" style="--size:0.230"></span><b>13.35 ms</b></td></tr>
+          <tr><th scope="row">PhysX, 16 it.</th><td><span class="bar" style="--size:0.395"></span><b>22.97 ms</b></td></tr>
+          <tr><th scope="row">Newton</th><td><span class="bar" style="--size:1"></span><b>58.11 ms</b></td></tr>
+        </tbody>
+      </table>
+      <table>
+        <caption>By scene size, with the peak wheel speed at one million</caption>
+        <thead><tr><th scope="col">ms / tick</th><th scope="col">250,000</th><th scope="col">1,000,000</th><th scope="col">Peak rpm</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">bphysics</th><td>0.45</td><td>1.12</td><td>19.6</td></tr>
+          <tr><th scope="row">PhysX, 4 it.</th><td>3.36</td><td>10.97</td><td>6.0</td></tr>
+          <tr><th scope="row">Genesis</th><td>5.19</td><td>13.35</td><td>20.6</td></tr>
+          <tr><th scope="row">PhysX, 16 it.</th><td>5.31</td><td>22.97</td><td>10.7</td></tr>
+          <tr><th scope="row">Newton</th><td>32.37</td><td>58.11</td><td>15.7</td></tr>
+        </tbody>
+      </table>
+      <p class="note">Genesis World 1.8.0, ovphysx 0.8.1 and Newton 1.9.0 with one step per tick. PhysX ran 4 and 16 density iterations. Medians of three runs of 480 ticks.</p>
     </div>
   </section>
   <section id="start">
