@@ -142,7 +142,7 @@ The packages share one [SemVer](CHANGELOG.md) version. They reach the graphics d
 
 ```sh
 git submodule add https://github.com/esshka/bphysics vendor/bphysics
-git -C vendor/bphysics checkout v0.2.0
+git -C vendor/bphysics checkout v0.2.1
 git add vendor/bphysics
 git submodule update --init --recursive
 ```
@@ -174,7 +174,7 @@ Package {
 | [sluice](apps/sluice) | Rigid mechanism, reservoir, native window, instruments and capture |
 | [sluice-web](apps/sluice-web) | Entry point of the sluice as a WebAssembly module for the live page |
 | [shaders](apps/sluice/shaders) | Typed bnaga builders for shadows, filtered water depth, normals, foam and refraction |
-| [vendor](vendor/README.md) | bcompute v0.2.0 as a submodule, with bgpu and bnaga inside, and pinned bbox3d sources |
+| [vendor](vendor/README.md) | bcompute v0.2.1 as a submodule, with bgpu and bnaga inside, and pinned bbox3d sources |
 | [site](site) | Static GitHub Pages site with the comparison player, recorded measurements and the live page |
 
 To publish a new version or update bcompute, see [Releasing](docs/releasing.md).
