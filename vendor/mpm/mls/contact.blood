@@ -21,6 +21,10 @@ priv fn cell(mut k: bcompute.Kernel, i: bcompute.U32, side: u32) -> Cell {
     Cell { x, y, z }
 }
 
+priv fn scaled_cell(mut k: bcompute.Kernel, c: Cell, size: u32) -> Cell {
+    Cell { x: scaled(mut k, c.x, size), y: scaled(mut k, c.y, size), z: scaled(mut k, c.z, size) }
+}
+
 priv fn bind_field(mut k: bcompute.Kernel, p: Plan, field: Option<view Field>) -> Option<Contact> {
     let .Some(f) = field else { return .None }
     assert f.covers(p)

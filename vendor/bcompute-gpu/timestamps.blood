@@ -26,6 +26,12 @@ pub fn Timestamps.pair(t: Timestamps, index: u32) -> bgpu.PassTimestampWrites {
                                end_of_pass_write_index: .Some(2 * index + 1) }
 }
 
+/// One query inside a pass. Requires TIMESTAMP_QUERY_INSIDE_PASSES.
+pub fn Timestamps.mark(t: Timestamps, mut pass: bgpu.ComputePass, index: u32) {
+    assert index < t.count
+    pass.write_timestamp(t.queries, index)
+}
+
 pub fn Timestamps.ticks(t: Timestamps, d: bgpu.Device) -> Vec<u64> needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
     let encoder = d.create_command_encoder()
     encoder.resolve_query_set(t.queries, 0..t.count.to_u64(), t.buffer, 0)

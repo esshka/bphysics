@@ -19,7 +19,7 @@ function tables. The plain table builder otherwise fails with view_escapes.
 # bphysics workspace
 
 - bcompute, bcompute-gpu, mpm and mpm-gpu are the runtime from the sibling
-  bcompute workspace at e26bf9d7021787868c7530f705d081056bbf30c3.
+  bcompute workspace at 9bc54d0bc3ddffdcb44fdd4ab0123dc08900c31a.
   The bgpu snapshot above is shared with those packages.
 - bbox3d is the runtime of [Joseluk/bbox3d](https://github.com/Joseluk/bbox3d/tree/16ed1bce7accd2f0bc38b3532af1faf3930b14ff/pkg/bbox3d)
   0.2.4, excluding *_tests.blood. See [license](bbox3d/LICENSE) and
@@ -30,7 +30,9 @@ Local transfer extension for bphysics
 - `mpm/mls/step.blood` adds a builder callback, `Plan.g2p2g_with`, after
   advection and before the particle write and deposit. Both sides of the
   solver invariant see exactly the same transferred sample. The ordinary
-  `g2p2g` supplies the identity transform.
+  `g2p2g` supplies the identity transform. The callback receives the stable
+  particle ID, which packed plans read from the record because they sort the
+  records in memory.
 - `mpm-gpu/{solver,program,package}.blood` accepts the generated module
   and extra bindings for a single material through `Solver.open_configured`.
   `Solver.open` remains source-compatible. There are no return-pipe

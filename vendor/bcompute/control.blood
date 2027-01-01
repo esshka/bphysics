@@ -79,3 +79,9 @@ pub fn Kernel.barrier(mut k: Kernel) {
     assert k.stage is .Compute && k.depth == 0 && !k.can_exit
     put(mut k, .ControlBarrier(bnaga.BARRIER_WORK_GROUP))
 }
+
+/// Order storage accesses within a workgroup, under the same uniformity rule.
+pub fn Kernel.storage_barrier(mut k: Kernel) {
+    assert k.stage is .Compute && k.depth == 0 && !k.can_exit
+    put(mut k, .ControlBarrier(bnaga.BARRIER_STORAGE))
+}

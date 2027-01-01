@@ -6,9 +6,12 @@ pub const BULK: f32 = 100.0
 pub const SPEED: f32 = 8.0
 pub const GRID_LANES: u32 = 128
 
-@derive(Copy, Eq, Show) pub enum Accumulation { Fixed, Float, Tiled, Subgroup }
+@derive(Copy, Eq, Show) pub enum Accumulation { Fixed, Float, Tiled, Subgroup, Packed }
 
-pub fn Accumulation.local(a: Accumulation) -> bool { a is .Tiled | .Subgroup }
+pub fn Accumulation.local(a: Accumulation) -> bool { a is .Tiled | .Subgroup | .Packed }
+
+/// Whether the grid pass skips blocks that no transfer touched.
+pub fn Accumulation.sparse(a: Accumulation) -> bool { a is .Packed }
 
 /// A plan specializes a single law at shader construction time.
 @derive(Copy, Eq, Show) pub enum Material { Water, Sand, Snow }
@@ -75,6 +78,14 @@ pub fn Plan.new(opt: Options = Options {}) -> Plan fails { Invalid } {
 
     // After contact v and C may no longer be correlated. See docs/design.md
     // for the speed bound, the pressure term and the 27 half-quanta.
+    let limit = (2147483647.0f64 / opt.particles.to_f64() - 14.0) / contribution_bound(opt)
+    let scale = 1.0f32
+    while scale < 4194304.0 && 2.0 * scale.to_f64() <= limit { scale *= 2.0 }
+    Plan { opt, scale }
+}
+
+// Largest contribution of one particle to one momentum component of a node.
+priv fn contribution_bound(opt: Options) -> f64 {
     let stress = if opt.material is .Water {
         1.06f64 * (opt.dt * opt.bulk).to_f64()
     } else {
@@ -82,11 +93,7 @@ pub fn Plan.new(opt: Options = Options {}) -> Plan fails { Invalid } {
         // spectral norm below 1000 in both solid presets.
         0.63f64 * opt.dt.to_f64() * 1000.0
     }
-    let bound = 0.65f64 * SPEED.to_f64() + stress
-    let limit = (2147483647.0f64 / opt.particles.to_f64() - 14.0) / bound
-    let scale = 1.0f32
-    while scale < 4194304.0 && 2.0 * scale.to_f64() <= limit { scale *= 2.0 }
-    Plan { opt, scale }
+    0.65f64 * SPEED.to_f64() + stress
 }
 
 pub fn Plan.options(p: Plan) -> Options { p.opt }
@@ -94,6 +101,9 @@ pub fn Plan.scale(p: Plan) -> f32 { p.scale }
 pub fn Plan.nodes(p: Plan) -> u32 { p.opt.side * p.opt.side * p.opt.side }
 pub fn Plan.groups(p: Plan) -> u32 { (p.opt.particles + p.opt.lanes - 1) / p.opt.lanes }
 pub fn Plan.grid_groups(p: Plan) -> u32 { (p.nodes() + GRID_LANES - 1) / GRID_LANES }
+
+/// Invocations of the grid pass. Sparse plans cover whole 4^3 blocks.
+pub fn Plan.grid_lanes(p: Plan) -> u32 { if p.opt.accumulation.sparse() { p.blocks() * BLOCK_NODES } else { p.nodes() } }
 
 /// Tiled kernels let all lanes reach the barriers, including inactive padding.
 pub fn Plan.capacity(p: Plan) -> u32 {

@@ -61,7 +61,7 @@ pub fn Solver.open_configured(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Part
         .Some(create_bins(d, mut resources, plan, particles)?)
     } else { .None }
     let seed_slots: Vec<bgpu.Buffer> = [particles, momentum]
-    if bins is .Some(b) { seed_slots.push(b.order) }
+    if bins is .Some(b) { if plan.reads_order() { seed_slots.push(b.order) } }
     let grid_slots: Vec<bgpu.Buffer> = [momentum, velocity]
     let particle_slots: Vec<bgpu.Buffer> = [particles, velocity, momentum]
     if field is .Some(sdf) {
@@ -72,12 +72,31 @@ pub fn Solver.open_configured(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Part
             particle_slots.push(buffer)
         }
     }
-    if bins is .Some(b) { particle_slots.push(b.order) }
+    if bins is .Some(b) { if plan.reads_order() { particle_slots.push(b.order) } }
+    if opt.accumulation.sparse() {
+        // Zero marks every block idle. Seeding marks the occupied ones.
+        let blocks = resources.keep(d.create_buffer(label: "grid blocks", size: 4 * plan.blocks().to_u64(), usage: STORAGE))
+        seed_slots.push(blocks)
+        grid_slots.push(blocks)
+        particle_slots.push(blocks)
+    }
     let history: Option<bgpu.Buffer> = if switchable || !(opt.material is .Water) {
         let length = plan.capacity().to_u64() * mpm.HISTORY_BYTES
         .Some(resources.keep(d.create_buffer(label: "plasticity", size: length, usage: STORAGE | SRC)))
     } else { .None }
-    let slots = Slots { seed: seed_slots, grid: grid_slots, step: particle_slots, history, keep_mass: integration.keep_mass }
+    let spares: Option<Spares> = .None
+    if plan.moves_records() {
+        if bins is .Some(b) {
+            let spare = resources.keep(d.create_buffer(label: "spare particles", size: particles.size(), usage: STORAGE))
+            let extra: Option<bgpu.Buffer> = .None
+            if history is .Some(h) {
+                extra = .Some(resources.keep(d.create_buffer(label: "spare plasticity", size: h.size(), usage: STORAGE)))
+            }
+            spares = .Some(Spares { particles, order: b.order, spare, spare_history: extra })
+        }
+    }
+    let slots = Slots { seed: seed_slots, grid: grid_slots, step: particle_slots, history, spares: move spares,
+                        keep_mass: integration.keep_mass }
     let programs: Vec<Program> = [compile_program(d, mut resources, plan, field, slots, move custom)?]
     let original: Option<bgpu.Buffer> = .None
     if switchable || integration.cache_initial {
@@ -113,11 +132,15 @@ pub fn Solver.close(move s: Solver) needs { bgpu.Gpu, std.Log } {
 pub fn Solver.plan(s: Solver) -> mpm.Plan { s.programs[s.current].plan }
 
 /// Read-only use by the renderer. Draw only plan.options().particles instances.
+/// Packed plans reorder the records. There the last float of a record is
+/// -(ID + 1), otherwise it is zero and the index is the ID.
 pub fn Solver.particle_buffer(s: Solver) -> bgpu.Buffer { s.particles }
 
 /// Borrow for a grid pass in record_with_grid. One vec4 per node, xyz
 /// velocity, w mass in particle units if keep_mass is set, otherwise zero.
 /// The caller must preserve w and keep velocity components within ±SPEED.
+/// Leave nodes without mass alone. No particle reads them, and sparse plans
+/// do not zero them again on every step.
 pub fn Solver.velocity_buffer(s: Solver) -> bgpu.Buffer { s.velocity }
 
 /// Reuse allocations, bindings and pipelines, restoring the initial zero affine field.
@@ -158,13 +181,22 @@ priv fn restart(mut s: Solver, index: u64, source: Option<bgpu.Buffer>) needs { 
 
 /// Regrouping age persists across command buffers. It affects locality only.
 pub fn Solver.record(mut s: Solver, mut pass: bgpu.ComputePass, steps: u32) {
-    s.record_with_grid(mut pass, steps) { mut _pass, _index => () }
+    s.record_phases(mut pass, steps) { mut _pass, _index, _phase => () }
 }
 
 /// Record additional grid dispatches after normalization and before
 /// interpolation. The substep index restarts at zero for each call.
 pub fn Solver.record_with_grid(mut s: Solver, mut pass: bgpu.ComputePass, steps: u32,
                                edit: (mut bgpu.ComputePass, u32) -> ()) {
+    s.record_phases(mut pass, steps) { mut p, i, phase => if phase is .Grid { edit(mut p, i) } }
+}
+
+@derive(Copy, Eq) pub enum Phase { Rebin, Grid, Transfer }
+
+/// Call 'after' behind the last dispatch of every phase, e.g. for timestamps.
+/// Steps without regrouping still report an empty Rebin phase.
+pub fn Solver.record_phases(mut s: Solver, mut pass: bgpu.ComputePass, steps: u32,
+                            after: (mut bgpu.ComputePass, u32, Phase) -> ()) {
     let interval = s.plan().options().rebin
     let grid = s.programs[s.current].grid
     let step = s.programs[s.current].step
@@ -175,12 +207,18 @@ pub fn Solver.record_with_grid(mut s: Solver, mut pass: bgpu.ComputePass, steps:
                 b.allocate.record(mut pass)
                 b.scatter.record(mut pass)
                 s.until_rebin = interval
+                if s.programs[s.current].reorder is .Some(r) {
+                    r.collect.record(mut pass)
+                    r.settle.record(mut pass)
+                }
             }
             s.until_rebin -= 1
         }
+        after(mut pass, i, .Rebin)
         grid.record(mut pass)
-        edit(mut pass, i)
+        after(mut pass, i, .Grid)
         step.record(mut pass)
+        after(mut pass, i, .Transfer)
     }
 }
 
@@ -198,8 +236,8 @@ pub fn Solver.advance(mut s: Solver, steps: u32) needs { bgpu.Gpu, std.Log } fai
 pub fn Solver.snapshot(s: Solver) -> Vec<mpm.Particle> needs { bgpu.Gpu, std.Log }
     fails { bgpu.Error, mpm.Invalid } {
     let size = s.plan().options().particles.to_u64() * mpm.PARTICLE_BYTES
-    let bytes = s.device.download_buffer(s.particles, 0, .Some(size))?
-    s.plan().unpack(bgpu.to_f32s(bytes))?
+    let data = bgpu.to_f32s(s.device.download_buffer(s.particles, 0, .Some(size))?)
+    s.plan().unpack(s.plan().restore_order(data, data)?)?
 }
 
 /// Synchronized inspection only, in stable particle order. Water has no
@@ -210,6 +248,11 @@ pub fn Solver.plastic_state(s: Solver) -> Vec<mpm.PlasticState> needs { bgpu.Gpu
     if p.options().material is .Water { return [] }
     let .Some(buffer) = s.history else { fail mpm.Invalid { message: "missing plastic history" } }
     let size = p.options().particles.to_u64() * mpm.HISTORY_BYTES
-    let bytes = s.device.download_buffer(buffer, 0, .Some(size))?
-    p.unpack_plastic(bgpu.to_f32s(bytes))?
+    let data = bgpu.to_f32s(s.device.download_buffer(buffer, 0, .Some(size))?)
+    if p.moves_records() {
+        let records = s.plan().options().particles.to_u64() * mpm.PARTICLE_BYTES
+        let particles = bgpu.to_f32s(s.device.download_buffer(s.particles, 0, .Some(records))?)
+        data = p.restore_order(particles, data)?
+    }
+    p.unpack_plastic(data)?
 }
