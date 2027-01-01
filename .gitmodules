@@ -1,0 +1,3 @@
+[submodule "vendor/bcompute"]
+	path = vendor/bcompute
+	url = https://github.com/esshka/bcompute

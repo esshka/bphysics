@@ -9,7 +9,7 @@ namespace sluice
 }
 
 priv fn upload(d: bgpu.Device, renderer: Renderer, viewport: Canvas, orbit: Camera,
-               rig: Rig, sim: bphysics.gpu.System) needs { bgpu.Gpu, std.Log } {
+               rig: Rig, sim: bphysics_gpu.System) needs { bgpu.Gpu, std.Log } {
     let (sy, cy) = orbit.yaw.sin_cos()
     let (sp, cp) = orbit.pitch.sin_cos()
     let w = viewport.rw.to_f32()

@@ -13,7 +13,7 @@ priv fn describe(a: App, r: Rig, liquid: bphysics.Liquid, name: str)
     std.sys.Stdio.write_out("rotor ${number(kg)} kg  inertia ${number(inertia)} kg m^2  generator ${r.load}  pump ${r.pump}  target ${a.gate}%  delay ${a.delay} ticks\n")?
 }
 
-priv fn inspect(sim: bphysics.gpu.System) needs { std.sys.Stdio, bgpu.Gpu, std.Log }
+priv fn inspect(sim: bphysics_gpu.System) needs { std.sys.Stdio, bgpu.Gpu, std.Log }
     fails { std.sys.IoError, mpm.Invalid, bgpu.Error } {
     let particles = sim.snapshot()?
     let water = sim.liquid()
@@ -42,7 +42,7 @@ priv fn inspect(sim: bphysics.gpu.System) needs { std.sys.Stdio, bgpu.Gpu, std.L
     std.sys.Stdio.write_out("snapshot n=${particles.len()} downstream=$downstream in_bed=$lost speed_limited=$limited J_limited=$clipped J_mean=${number((mean_j/count).to_f32())} max_speed=${number(maximum)}m/s COM=($x,$y)m\n")?
 }
 
-priv fn diagnose(a: App, d: bgpu.Device, mut r: Rig, mut sim: bphysics.gpu.System)
+priv fn diagnose(a: App, d: bgpu.Device, mut r: Rig, mut sim: bphysics_gpu.System)
     needs { std.sys.Clock, std.sys.Stdio, bgpu.Gpu, std.Log } fails { std.sys.IoError, bbox3d.WorldError, bgpu.Error, mpm.Invalid } {
     let ticks = if a.frames == 0 { 480u32 } else { a.frames }
     std.sys.Stdio.write_out("tick gate_pct rpm turns torque_Nm thrust_N power_kW energy_kJ tiles flow_m3_s input_kJ\n")?
@@ -56,7 +56,7 @@ priv fn diagnose(a: App, d: bgpu.Device, mut r: Rig, mut sim: bphysics.gpu.Syste
             std.sys.Stdio.write_out("${i+1} ${number(r.aperture*100.0)} ${number(rpm(r))} ${number(-r.turns)} ${number(-r.torque)} ${number(r.thrust)} ${number(r.power*0.001)} ${number(r.energy*0.001)} ${sim.tile_count()} ${number(r.flow)} ${number(r.pump_energy * 0.001)}\n")?
         }
     }
-    bcompute.gpu.wait(d)?
+    bcompute_gpu.wait(d)?
     let ms = (std.sys.Clock.now() - start).to_f64() * 0.000001 / ticks.to_f64()
     std.sys.Stdio.write_out("CPU + GPU physics ${number(ms.to_f32())} ms/tick  peak ${number(peak)} rpm\n")?
     std.sys.Stdio.write_out("returned samples ${r.discharged}  lift energy ${number(r.pump_energy * 0.001)} kJ\n")?
@@ -69,9 +69,9 @@ priv fn offline(a: App) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.
     defer instance.close()
     let adapter = instance.request_adapter(power_preference: .HighPerformance)?
     defer adapter.close()
-    let mode = mpm.gpu.preferred(adapter)
+    let mode = mpm_gpu.preferred(adapter)
     let liquid = water(a.particles, mode, a.rebin, a.tile, a.lanes)?
-    let features = mpm.gpu.required(mode)
+    let features = mpm_gpu.required(mode)
     let timer = bgpu_types.Features.TIMESTAMP_QUERY
     if a.benchmark && adapter.features().contains(timer) { features = features.union(timer) }
     let d = adapter.request_device(required_features: features)?

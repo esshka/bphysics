@@ -2,7 +2,7 @@ namespace sluice
 
 priv fn format_time(ms: f64) -> str { std.text.fmt_f64_fixed(ms, 3) }
 
-priv fn breakdown(d: bgpu.Device, timer: bcompute.gpu.Timestamps)
+priv fn breakdown(d: bgpu.Device, timer: bcompute_gpu.Timestamps)
     needs { bgpu.Gpu, std.Log, std.sys.Stdio } fails { bgpu.Error, std.sys.IoError } {
     let ticks = timer.ticks(d)?
     let ms = d.get_timestamp_period().to_f64() * 0.000001
@@ -45,13 +45,13 @@ priv fn breakdown(d: bgpu.Device, timer: bcompute.gpu.Timestamps)
     std.sys.Stdio.write_out("GPU completion interval median ${format_time(p50)} ms  p95 ${format_time(p95)} ms  within 16.67 ms $under/$count\n")?
 }
 
-priv fn benchmark(a: App, d: bgpu.Device, mut rig: Rig, mut sim: bphysics.gpu.System, r: Renderer, c: Canvas,
+priv fn benchmark(a: App, d: bgpu.Device, mut rig: Rig, mut sim: bphysics_gpu.System, r: Renderer, c: Canvas,
                   target: bgpu.TextureView, mut ui: Overlay, status: Status)
     needs { bgpu.Gpu, std.Log, std.sys.Stdio } fails { bgpu.Error, mpm.Invalid, bbox3d.WorldError, std.sys.IoError } {
     let frames = if a.frames == 0 { 480u32 } else { a.frames }
     let scope = bgpu.Scope.new()
     defer scope.close(d)
-    let timer = bcompute.gpu.Timestamps.create(d, mut scope, 2 * frames)
+    let timer = bcompute_gpu.Timestamps.create(d, mut scope, 2 * frames)
     let orbit = Camera { panel: !a.clean }
     for _ in 0..5 {
         tick(mut rig, mut sim)?
@@ -59,7 +59,7 @@ priv fn benchmark(a: App, d: bgpu.Device, mut rig: Rig, mut sim: bphysics.gpu.Sy
         upload(d, r, c, orbit, rig, sim)
         let e = d.create_command_encoder()
         draw(r, c, sim, target, mut e, ui)
-        let _ = bcompute.gpu.submit(d, move e)?
+        let _ = bcompute_gpu.submit(d, move e)?
     }
     sim.reset()?
     rig = make_rig()?
@@ -69,7 +69,7 @@ priv fn benchmark(a: App, d: bgpu.Device, mut rig: Rig, mut sim: bphysics.gpu.Sy
         schedule(mut rig, a, sim.ticks())
         tick(mut rig, mut sim)?
     }
-    bcompute.gpu.wait(d)?
+    bcompute_gpu.wait(d)?
     let initial_turns = rig.turns
     let initial_energy = rig.energy
     let peak = 0.0f32
@@ -88,9 +88,9 @@ priv fn benchmark(a: App, d: bgpu.Device, mut rig: Rig, mut sim: bphysics.gpu.Sy
         upload(d, r, c, orbit, rig, sim)
         let e = d.create_command_encoder()
         draw(r, c, sim, target, mut e, ui, render)
-        let _ = bcompute.gpu.submit(d, move e)?
+        let _ = bcompute_gpu.submit(d, move e)?
     }
-    bcompute.gpu.wait(d)?
+    bcompute_gpu.wait(d)?
     let frame = (std.perf.now_ns() - start).to_f64() * 0.000001 / frames.to_f64()
     let rate = std.text.fmt_f64_fixed(1000.0 / frame, 2)
     std.sys.Stdio.write_out("${a.width}x${a.height}  $frames offscreen ticks + draws  preroll ${a.preroll}  wall ${format_time(frame)} ms/frame  $rate fps\n")?

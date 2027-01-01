@@ -20,9 +20,9 @@ priv fn live(a: App) needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, bgpu.Gpu
     defer surface.close()
     let adapter = instance.request_adapter(compatible_surface: .Some(surface), power_preference: .HighPerformance)?
     defer adapter.close()
-    let mode = mpm.gpu.preferred(adapter)
+    let mode = mpm_gpu.preferred(adapter)
     let liquid = water(a.particles, mode, a.rebin, a.tile, a.lanes)?
-    let d = adapter.request_device(required_features: mpm.gpu.required(mode))?
+    let d = adapter.request_device(required_features: mpm_gpu.required(mode))?
     defer d.close()
     d.keep_errors()
     let rig = make_rig()?
@@ -140,7 +140,7 @@ priv fn live(a: App) needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, bgpu.Gpu
             present_filtered(r, c, target, mut encoder, ui)
             cached += 1
         }
-        let result = try bcompute.gpu.submit(d, move encoder)
+        let result = try bcompute_gpu.submit(d, move encoder)
         frame.present(surface, d)
         let _ = result?
         let _ = try { d.poll(.Poll)? } catch { e =>
@@ -166,7 +166,7 @@ priv fn live(a: App) needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, bgpu.Gpu
         if frames > 0 && !state.status.paused { count_frame(mut state, now, steps) }
         frames += 1
     }
-    bcompute.gpu.wait(d)?
+    bcompute_gpu.wait(d)?
     if frames > 1 && previous_frame > first_frame {
         let rate = (frames - 1).to_f64() * 1.0e9 / (previous_frame - first_frame).to_f64()
         let elapsed = (previous_frame - first_frame).to_f64() * 1.0e-9

@@ -31,9 +31,11 @@ The sluice demo lets you change the gate opening, disconnect the generator and s
 
 Try the [live sluice](https://esshka.github.io/bphysics/live/) without installing anything. It is the same program compiled to WebAssembly and needs WebGPU in Chrome or Edge 137, Firefox 153, Safari 27 or newer.
 
-To run it natively, install [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30), a compatible Clang and Make. Runtime dependencies are [vendored](vendor/README.md). Run from the repository root.
+To run it natively, install [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30), a compatible Clang and Make. Runtime dependencies are [vendored](vendor/README.md), with bcompute as a Git submodule.
 
 ```sh
+git clone --recurse-submodules https://github.com/esshka/bphysics
+cd bphysics
 make all
 ./build/sluice
 ```
@@ -129,6 +131,34 @@ You can also start the demo with `blood run --release sluice.main`. To record th
 
 The API uses metres, seconds and kilograms. Call `System.advance` once per tick. It steps the entire rigid world. See [Integrating a scene](docs/integration.md#integrating-a-scene) for the setup, unit conversions and resource lifetime.
 
+## Use the packages
+
+The packages share one [SemVer](CHANGELOG.md) version. They reach the graphics drivers through bgpu. Blood refuses that access to fetched packages, so add the repository to your workspace as a submodule instead of using `blood pkg add`. It brings bbox3d and [bcompute](https://github.com/esshka/bcompute) with it.
+
+```sh
+git submodule add https://github.com/esshka/bphysics vendor/bphysics
+git -C vendor/bphysics checkout v0.1.0
+git submodule update --init --recursive
+```
+
+```blood
+// workspace.blood
+Workspace {
+    members: [
+        "app", "vendor/bphysics/pkg/*", "vendor/bphysics/vendor/bbox3d"
+        "vendor/bphysics/vendor/bcompute/pkg/*", "vendor/bphysics/vendor/bcompute/vendor/*"
+    ]
+}
+
+// app/package.blood
+Package {
+    name: "app"
+    entry: "app.main"
+    deps: [Dep { name: "bphysics_gpu", caps: [.Env, .Scheduler], allow_ffi: true }]
+    caps: [.Env, .Scheduler, .Stdio]
+}
+```
+
 ## Workspace
 
 | Package | Responsibility |
@@ -138,7 +168,7 @@ The API uses metres, seconds and kilograms. Call `System.advance` once per tick.
 | [sluice](apps/sluice) | Rigid mechanism, reservoir, native window, instruments and capture |
 | [sluice-web](apps/sluice-web) | Entry point of the sluice as a WebAssembly module for the live page |
 | [shaders](apps/sluice/shaders) | Typed bnaga builders for shadows, filtered water depth, normals, foam and refraction |
-| [vendor](vendor/README.md) | Pinned bcompute, bbox3d, bgpu and bnaga sources with local transfer extensions |
+| [vendor](vendor/README.md) | bcompute v0.1.0 as a submodule, with bgpu and bnaga inside, and pinned bbox3d sources |
 | [site](site) | Static GitHub Pages site with the comparison player, recorded measurements and the live page |
 
 ## Verification and limits
@@ -162,3 +192,7 @@ Open the [published page](https://esshka.github.io/bphysics/) or [site/index.htm
 The [live sluice](https://esshka.github.io/bphysics/live/) is a checked-in build too. Run `make web` after changing the demo or its packages. It needs `wasm-ld`, on the path or in `BLOOD_WASM_LD`. Serve `site/` over HTTP to try it, e.g. with `python -m http.server -d site`. See [the sluice in a browser](docs/sluice.md#in-a-browser).
 
 Select **Settings → Pages → GitHub Actions** and run [Deploy GitHub Pages](.github/workflows/pages.yml) on `main`. Further changes to `site/` or the workflow on `main` trigger deployment. The [Pages workflow](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) publishes only `site/` and resolves the source and guide links against the current repository.
+
+## License
+
+[MIT](LICENSE). Code in `vendor/` keeps [its own licenses](vendor/README.md).

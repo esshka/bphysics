@@ -70,12 +70,12 @@ priv fn check_args(a: App) fails { mpm.Invalid } {
     if a.latency < 1 || a.latency > 3 { fail mpm.Invalid { message: "latency must be 1..3" } }
 }
 
-priv fn start(d: bgpu.Device, rig: Rig, a: App, liquid: bphysics.Liquid) -> bphysics.gpu.System
+priv fn start(d: bgpu.Device, rig: Rig, a: App, liquid: bphysics.Liquid) -> bphysics_gpu.System
     needs { bgpu.Gpu, std.Log } fails { bgpu.Error, mpm.Invalid } {
     let field = channel(liquid.plan())?
     let initial = reservoir(liquid)
-    let options = bphysics.gpu.Options { latency: a.latency, feedback: !a.one_way }
-    bphysics.gpu.System.open(d, liquid, initial, .Some(field), rig.shapes, options, .Some(return_pipe()))?
+    let options = bphysics_gpu.Options { latency: a.latency, feedback: !a.one_way }
+    bphysics_gpu.System.open(d, liquid, initial, .Some(field), rig.shapes, options, .Some(return_pipe()))?
 }
 
 priv fn schedule(mut r: Rig, a: App, age: u64) {

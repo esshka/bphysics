@@ -191,7 +191,7 @@ priv fn release(move c: Canvas, d: bgpu.Device) needs { bgpu.Gpu } {
     resources.close(d)
 }
 
-priv fn draw(r: Renderer, c: Canvas, sim: bphysics.gpu.System, target: bgpu.TextureView,
+priv fn draw(r: Renderer, c: Canvas, sim: bphysics_gpu.System, target: bgpu.TextureView,
              mut e: bgpu.CommandEncoder, ui: Overlay, stamps: Option<bgpu.PassTimestampWrites> = .None)
     needs { bgpu.Gpu, std.Log } {
     let start: Option<bgpu.PassTimestampWrites> = .None

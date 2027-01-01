@@ -79,7 +79,7 @@ priv fn make_rig() -> Rig fails { bbox3d.WorldError } {
 
 priv fn change_gate(mut r: Rig, target: f32) { r.target = std.f32.clamp(target, 0.0, 1.0) }
 
-priv fn tick(mut r: Rig, mut sim: bphysics.gpu.System, time: Option<bgpu.PassTimestampWrites> = .None)
+priv fn tick(mut r: Rig, mut sim: bphysics_gpu.System, time: Option<bgpu.PassTimestampWrites> = .None)
     needs { bgpu.Gpu, std.Log } fails { bgpu.Error, bbox3d.WorldError } {
     let step = GATE_SPEED * bphysics.TICK / CELL
     let target = if r.target == 0.0 { 0.0f32 } else { SEAT + r.target * LIFT }

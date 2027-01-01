@@ -8,7 +8,7 @@ VIDEO_FRAMES ?= 540
 VIDEO ?= out/bphysics-1m.mp4
 APP = build/bphysics.app/Contents
 
-.PHONY: all run check test bench audit app bundle snapshot video icon mac-app preview site-media web
+.PHONY: all run check test bench audit app bundle snapshot video icon mac-app preview site-media web release-check
 .NOTPARALLEL:
 all: build/sluice
 
@@ -41,8 +41,8 @@ app: all
 	cp apps/sluice/macos/Info.plist $(APP)/Info.plist
 	cp apps/sluice/macos/AppIcon.icns $(APP)/Resources/AppIcon.icns
 	cp apps/sluice/assets/OFL.txt $(APP)/Resources/Inter-OFL.txt
-	cp vendor/LICENSE $(APP)/Resources/bgpu-LICENSE
-	cp vendor/THIRD-PARTY-NOTICES.md $(APP)/Resources/bgpu-NOTICES.md
+	cp vendor/bcompute/vendor/LICENSE $(APP)/Resources/bgpu-LICENSE
+	cp vendor/bcompute/vendor/THIRD-PARTY-NOTICES.md $(APP)/Resources/bgpu-NOTICES.md
 	cp vendor/bbox3d/LICENSE $(APP)/Resources/bbox3d-LICENSE
 	cp vendor/bbox3d/THIRD-PARTY-NOTICES.md $(APP)/Resources/bbox3d-NOTICES.md
 	cp build/sluice $(APP)/MacOS/bphysics
@@ -65,7 +65,7 @@ site-media: all
 # The live page. Needs wasm-ld, or its path in BLOOD_WASM_LD.
 web:
 	$(BLOOD) build --opt z --target wasm32-unknown-unknown --emit cdylib sluice_web.run -o site/live/sluice.wasm
-	for f in vendor/LICENSE vendor/THIRD-PARTY-NOTICES.md vendor/bbox3d/LICENSE vendor/bbox3d/THIRD-PARTY-NOTICES.md \
+	for f in vendor/bcompute/vendor/LICENSE vendor/bcompute/vendor/THIRD-PARTY-NOTICES.md vendor/bbox3d/LICENSE vendor/bbox3d/THIRD-PARTY-NOTICES.md \
 		apps/sluice/assets/OFL.txt; do printf '%s\n\n' "== $$f"; cat "$$f"; echo; done > site/live/notices.txt
 
 video: WIDTH = 1920
@@ -78,3 +78,9 @@ video: all
 
 icon:
 	sh tools/icon.sh
+
+# Run before tagging: make release-check TAG=v0.1.0
+release-check:
+	@set -e; v="$(TAG)"; v="$${v#v}"; test -n "$$v" || { echo "usage: make release-check TAG=v0.1.0"; exit 1; }; \
+	for f in pkg/*/package.blood; do grep -qF "version: \"$$v\"" $$f || { echo "$$f: version is not $$v"; exit 1; }; done; \
+	grep -qF "## [$$v]" CHANGELOG.md || { echo "CHANGELOG.md: no section [$$v]"; exit 1; }

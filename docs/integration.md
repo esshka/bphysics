@@ -4,7 +4,7 @@ The runtime has two packages. [bphysics](../pkg/bphysics) defines the physical u
 
 ## Integrating a scene
 
-1. Create a device using the features from `mpm.gpu.required(mpm.gpu.preferred(adapter))`. The [offline entry point](../apps/sluice/diagnostics.blood) shows the scopes and error handling. Keep the device and the rigid world alive throughout the session.
+1. Create a device using the features from `mpm_gpu.required(mpm_gpu.preferred(adapter))`. The [offline entry point](../apps/sluice/diagnostics.blood) shows the scopes and error handling. Keep the device and the rigid world alive throughout the session.
 2. Use metres and seconds in bbox3d. Set world gravity to `(0, bphysics.GRAVITY, 0)`. Create the bodies, mass-bearing shapes and joints. For every shape exposed to the water, provide a matching `bphysics.Collider` with a body ID, local transform and dimensions in metres. Reuse an ID for a compound body. The proxy does not add mass or create another bbox3d shape.
 3. Configure `bphysics.Water` with the unloaded volume, particle count and grid dimensions. Construct a `Liquid` and seed exactly that many particles using `liquid.particle(position, velocity)`. Use `mpm.Field.bake(liquid.plan())` for static boundaries. Its sampler takes coordinates in cells and returns signed distances in cells, positive on the fluid side. Pass `.None` to use just the domain walls.
 4. Open the system once. Set kinematic targets and external forces before each call to `advance`. **The system steps the whole bbox3d world.** Call it once per 1/60 s of simulation and submit drawing commands after the last tick. A second `world.step` would double-step the rigid scene.
@@ -15,7 +15,7 @@ The following fragment assumes a prepared device, bodies, a liquid and an array 
 let proxy = bphysics.Collider {
     body: rotor, half: bbox3d.Vec3.new(0.60, 0.12, 1.50), friction: 0.09,
 }
-let sim = bphysics.gpu.System.open(d, liquid, initial, .None, [proxy])?
+let sim = bphysics_gpu.System.open(d, liquid, initial, .None, [proxy])?
 defer sim.close()
 for _ in 0..60 {
     sim.advance(mut world)?
@@ -42,7 +42,7 @@ The grid origin is a world position. Y points up. Let `h = cell_m`, `U = limit_m
 | Bulk modulus | `K′ = K / (ρ₀ U²)` | 64 |
 | Mass per sample | `mₚ = ρ₀ V₀ / N` | about 0.1522 kg at 1M |
 
-[Liquid.new](../pkg/bphysics/units.blood) checks positive finite scales and the nominal wave/advection bound `Δt′(√K′ + 8) ≤ 0.9`. The underlying [plan](../vendor/mpm/config.blood) also limits per-axis displacement to half a cell per substep and requires `Δt′ K′ ≤ 4`. These checks bound the reference state. Fast bodies, high compression and thin moving walls can still destabilize the contact.
+[Liquid.new](../pkg/bphysics/units.blood) checks positive finite scales and the nominal wave/advection bound `Δt′(√K′ + 8) ≤ 0.9`. The underlying [plan](../vendor/bcompute/pkg/mpm/config.blood) also limits per-axis displacement to half a cell per substep and requires `Δt′ K′ ≤ 4`. These checks bound the reference state. Fast bodies, high compression and thin moving walls can still destabilize the contact.
 
 The sluice uses a **compressible game fluid**. Density at rest is 1,000 kg/m³, effective bulk modulus 144 kPa and nominal wave speed 12 m/s. Pressure follows `K/4 (J⁻⁴ − 1)`. The solver limits J to 0.5–1.5 and each velocity component to ±12 m/s. The vector magnitude can be higher. The [reservoir](../apps/sluice/pool.blood) seeds hydrostatic compression from the weight of the reference column, then integrates J over depth to place each layer. Power, thrust and efficiency estimates remain model-dependent.
 

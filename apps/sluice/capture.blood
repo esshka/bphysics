@@ -1,6 +1,6 @@
 namespace sluice
 
-priv fn capture(a: App, d: bgpu.Device, mut rig: Rig, mut sim: bphysics.gpu.System)
+priv fn capture(a: App, d: bgpu.Device, mut rig: Rig, mut sim: bphysics_gpu.System)
     needs { std.sys.Stdio, std.sys.Fs, bgpu.Gpu, std.Log } fails { std.sys.IoError, bgpu.Error, bbox3d.WorldError, mpm.Invalid } {
     let resources = bgpu.Scope.new()
     defer resources.close(d)
@@ -35,7 +35,7 @@ priv fn capture(a: App, d: bgpu.Device, mut rig: Rig, mut sim: bphysics.gpu.Syst
         let encoder = d.create_command_encoder()
         draw(r, c, sim, target, mut encoder, ui)
         encoder.copy_texture_to_buffer(color.as_image_copy(), .{ buffer, layout: .{ bytes_per_row: .Some(a.width * 4) } }, size)
-        let _ = bcompute.gpu.submit(d, move encoder)?
+        let _ = bcompute_gpu.submit(d, move encoder)?
         let rgba = d.read_buffer(buffer)?
         let errors = d.take_errors()
         if !errors.is_empty() { fail errors[0].clone() }

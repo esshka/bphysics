@@ -98,7 +98,7 @@ priv fn history(mut m: Ink, r: Rig, x: f32, y: f32, color: bbox3d.Vec3, grid: bb
     disc(mut m, ax, ay, 4.0, color)
 }
 
-priv fn heading(mut m: Ink, l: Layout, sim: bphysics.gpu.System, status: Status) {
+priv fn heading(mut m: Ink, l: Layout, sim: bphysics_gpu.System, status: Status) {
     let bright = v(0.90, 0.956, 1.0)
     let cyan = v(0.043, 0.794, 0.788)
     let muted = v(0.38, 0.51, 0.595)
@@ -193,7 +193,7 @@ priv fn instruments(mut m: Ink, l: Layout, r: Rig, status: Status) {
     button(mut m, "Restart", x+137.0, y+540.0, 43.0, status.hover is .Reset, bright, raised)
 }
 
-priv fn refresh(mut ui: Overlay, d: bgpu.Device, c: Canvas, sim: bphysics.gpu.System, rig: Rig, status: Status,
+priv fn refresh(mut ui: Overlay, d: bgpu.Device, c: Canvas, sim: bphysics_gpu.System, rig: Rig, status: Status,
                 zoom: f32 = 1.0)
     needs { bgpu.Gpu, std.Log } {
     if !status.visible {
