@@ -11,6 +11,7 @@
 </p>
 
 <p align="center">
+  <a href="https://esshka.github.io/bphysics/"><strong>Live page</strong></a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/integration.md">Engine API</a> ·
   <a href="docs/sluice.md">Demo guide</a> ·
@@ -128,6 +129,6 @@ The machine is [procedural geometry](apps/sluice/model). The instrument panel us
 
 ## GitHub Pages
 
-Open [site/index.html](site/index.html) locally to switch between synchronized recordings and inspect wheel speed and shaft power. The page uses checked-in media and runs without a build step. To refresh the recordings, measurements and README strip on a GPU machine, run `make site-media` with FFmpeg, libx264 and libvpx-vp9.
+Open the [live page](https://esshka.github.io/bphysics/) or [site/index.html](site/index.html) locally to switch between synchronized recordings and inspect wheel speed and shaft power. The page uses checked-in media and runs without a build step. To refresh the recordings, measurements and README strip on a GPU machine, run `make site-media` with FFmpeg, libx264 and libvpx-vp9.
 
 Select **Settings → Pages → GitHub Actions** and run [Deploy GitHub Pages](.github/workflows/pages.yml) on `main`. Further changes to `site/` or the workflow on `main` trigger deployment. The [Pages workflow](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) publishes only `site/` and resolves the source and guide links against the current repository.
