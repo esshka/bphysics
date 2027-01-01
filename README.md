@@ -143,6 +143,7 @@ The packages share one [SemVer](CHANGELOG.md) version. They reach the graphics d
 ```sh
 git submodule add https://github.com/esshka/bphysics vendor/bphysics
 git -C vendor/bphysics checkout v0.1.0
+git add vendor/bphysics
 git submodule update --init --recursive
 ```
 
