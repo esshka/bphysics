@@ -1,0 +1,40 @@
+/// The sluice in a browser. The page supplies time and text output, bgpu
+/// and bgpu_window bring their own JavaScript. apps/sluice-web exports it.
+namespace sluice
+
+pub shareable extern service Page {
+    /// Milliseconds since the page opened.
+    @target(os: "wasm") fn time() -> f64 = "sluice_page_time"
+    /// Stops the program and lets the page work for a while.
+    @target(os: "wasm") fn rest(milliseconds: f64) = "sluice_page_rest"
+    @target(os: "wasm") fn say(text: [u8], is_error: u32) = "sluice_page_say"
+}
+
+priv layer PageClock: std.sys.Clock needs { Page } {
+    fn now() -> u64 { if std.os.target() is .Wasm { (Page.time() * 1.0e6).to_u64() } else { 0 } }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(d: std.time.Duration) { if std.os.target() is .Wasm { Page.rest(d.ns.to_f64() * 1.0e-6) } }
+}
+
+priv fn say(bytes: [u8], is_error: u32) needs { Page } { if std.os.target() is .Wasm { Page.say(bytes, is_error) } }
+
+priv layer PageOutput: std.sys.Stdio needs { Page } {
+    fn read_in(mut _into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } { 0 }
+    fn write_out(bytes: [u8]) fails { std.sys.IoError } { say(bytes, 0) }
+    fn write_err_bytes(bytes: [u8]) fails { std.sys.IoError } { say(bytes, 1) }
+    fn eprintln(s: str) { say(std.bytes.of_str(s), 1) }
+    fn is_tty(_fd: i32) -> bool { false }
+}
+
+/// Runs until the page closes the canvas. With ticks it prints the trace of
+/// --diagnose instead, to compare a browser with the native program.
+pub fn run_in_page(particles: u32, width: u32, height: u32, ticks: u32) -> u8
+    needs { bgpu.Gpu, bgpu_window.System, std.Log, std.sys.Fs, Page } {
+    let app = App {
+        particles, width, height, gate: 75, delay: 45, latency: 2, rebin: 6, tile: 4, lanes: 32, frames: ticks,
+        diagnose: ticks > 0, snapshot: .None, stream: false, benchmark: false, preroll: 0, tour: false,
+        one_way: false, free: false, finite: false, clean: false, paused: false,
+    }
+    provide { std.sys.Env.Empty, PageClock, PageOutput } { run(app) }
+}

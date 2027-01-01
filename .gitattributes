@@ -4,3 +4,7 @@ apps/sluice/assets/OFL.txt -whitespace
 apps/sluice/assets/font.blood linguist-generated
 site/** linguist-documentation
 site/runs.js linguist-generated
+site/live/bgpu.js linguist-vendored
+site/live/web.js linguist-vendored
+site/live/sluice.wasm binary
+site/live/notices.txt -whitespace linguist-generated

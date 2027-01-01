@@ -25,6 +25,18 @@ function tables. The plain table builder otherwise fails with view_escapes.
   0.2.4, excluding *_tests.blood. See [license](bbox3d/LICENSE) and
   [third-party notices](bbox3d/THIRD-PARTY-NOTICES.md).
 
+Local changes for browsers
+
+- `bgpu-hal/web/instance.blood` passes the optional WebGPU feature
+  `subgroups` through as `Features.SUBGROUP`.
+- `bgpu-hal/web/pipeline.blood` writes the `enable subgroups;` directive
+  that browsers require. naga omits it.
+- `mpm-gpu/device.blood` picks the transfer mode of a browser by the vendor
+  in the adapter name.
+- [site/live/bgpu.js](../site/live/bgpu.js) and [site/live/web.js](../site/live/web.js)
+  are `bgpu-hal/web/bgpu.js` and `bgpu-window/web.js` of the same bgpu
+  revision, unchanged.
+
 Local transfer extension for bphysics
 
 - `mpm/mls/step.blood` adds a builder callback, `Plan.g2p2g_with`, after

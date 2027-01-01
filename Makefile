@@ -8,7 +8,7 @@ VIDEO_FRAMES ?= 540
 VIDEO ?= out/bphysics-1m.mp4
 APP = build/bphysics.app/Contents
 
-.PHONY: all run check test bench audit app bundle snapshot video icon mac-app preview site-media
+.PHONY: all run check test bench audit app bundle snapshot video icon mac-app preview site-media web
 .NOTPARALLEL:
 all: build/sluice
 
@@ -61,6 +61,12 @@ preview: video
 
 site-media: all
 	bash tools/site-media.sh
+
+# The live page. Needs wasm-ld, or its path in BLOOD_WASM_LD.
+web:
+	$(BLOOD) build --opt z --target wasm32-unknown-unknown --emit cdylib sluice_web.run -o site/live/sluice.wasm
+	for f in vendor/LICENSE vendor/THIRD-PARTY-NOTICES.md vendor/bbox3d/LICENSE vendor/bbox3d/THIRD-PARTY-NOTICES.md \
+		apps/sluice/assets/OFL.txt; do printf '%s\n\n' "== $$f"; cat "$$f"; echo; done > site/live/notices.txt
 
 video: WIDTH = 1920
 video: HEIGHT = 1080

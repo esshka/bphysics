@@ -43,11 +43,11 @@ priv fn inspect(sim: bphysics.gpu.System) needs { std.sys.Stdio, bgpu.Gpu, std.L
 }
 
 priv fn diagnose(a: App, d: bgpu.Device, mut r: Rig, mut sim: bphysics.gpu.System)
-    needs { std.sys.Stdio, bgpu.Gpu, std.Log } fails { std.sys.IoError, bbox3d.WorldError, bgpu.Error, mpm.Invalid } {
+    needs { std.sys.Clock, std.sys.Stdio, bgpu.Gpu, std.Log } fails { std.sys.IoError, bbox3d.WorldError, bgpu.Error, mpm.Invalid } {
     let ticks = if a.frames == 0 { 480u32 } else { a.frames }
     std.sys.Stdio.write_out("tick gate_pct rpm turns torque_Nm thrust_N power_kW energy_kJ tiles flow_m3_s input_kJ\n")?
     let peak = 0.0f32
-    let start = std.perf.now_ns()
+    let start = std.sys.Clock.now()
     for i in 0..ticks {
         schedule(mut r, a, sim.ticks())
         tick(mut r, mut sim)?
@@ -57,13 +57,13 @@ priv fn diagnose(a: App, d: bgpu.Device, mut r: Rig, mut sim: bphysics.gpu.Syste
         }
     }
     bcompute.gpu.wait(d)?
-    let ms = (std.perf.now_ns() - start).to_f64() * 0.000001 / ticks.to_f64()
+    let ms = (std.sys.Clock.now() - start).to_f64() * 0.000001 / ticks.to_f64()
     std.sys.Stdio.write_out("CPU + GPU physics ${number(ms.to_f32())} ms/tick  peak ${number(peak)} rpm\n")?
     std.sys.Stdio.write_out("returned samples ${r.discharged}  lift energy ${number(r.pump_energy * 0.001)} kJ\n")?
     inspect(sim)?
 }
 
-priv fn offline(a: App) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, bgpu.Gpu, std.Log }
+priv fn offline(a: App) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, bgpu.Gpu, std.Log }
     fails { std.sys.IoError, bbox3d.WorldError, bgpu.Error, mpm.Invalid } {
     let instance = bgpu.Instance.from_env()
     defer instance.close()

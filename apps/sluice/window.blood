@@ -42,15 +42,18 @@ priv fn live(a: App) needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, bgpu.Gpu
             break
         }
     }
+    // Browsers only offer linear canvas formats. Draw through an sRGB view.
+    let format = config.format.add_srgb_suffix()
+    if format != config.format { config.view_formats = [format] }
     surface.configure(d, config)
     let resources = bgpu.Scope.new()
     defer resources.close(d)
-    let r = renderer(d, mut resources, config.format)?
-    let ui = overlay(d, mut resources, config.format)?
+    let r = renderer(d, mut resources, format)?
+    let ui = overlay(d, mut resources, format)?
     let c = canvas(d, r, width, height, true)?
     defer release(move c, d)
     let status = Status { paused: a.paused, feedback: !a.one_way, visible: !a.clean }
-    let start = std.perf.now_ns()
+    let start = std.sys.Clock.now()
     let state = Controls { status, previous: start, measure: start }
     let frames = 0u64
     let total_ticks = 0u64
@@ -71,7 +74,7 @@ priv fn live(a: App) needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, bgpu.Gpu
             pending = true
         }
         if paused != state.status.paused {
-            state.previous = std.perf.now_ns()
+            state.previous = std.sys.Clock.now()
             state.measure = state.previous
             state.status.fps = 0.0
             state.samples = 0
@@ -79,7 +82,7 @@ priv fn live(a: App) needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, bgpu.Gpu
         }
         if state.quit { break }
         if w == 0 || h == 0 {
-            state.previous = std.perf.now_ns()
+            state.previous = std.sys.Clock.now()
             std.time.sleep(std.time.millis(35))
             continue
         }
@@ -100,13 +103,13 @@ priv fn live(a: App) needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, bgpu.Gpu
             rig = make_rig()?
             rig.pump = !a.finite
             rig.load = !a.free
-            state.previous = std.perf.now_ns()
+            state.previous = std.sys.Clock.now()
             state.remainder = 0.0
             state.single = false
             state.automatic = true
             state.reset = false
         }
-        let time = std.perf.now_ns()
+        let time = std.sys.Clock.now()
         if frames == 0 { state.previous = time }
         let steps = integrate_time(mut state, time)
         for _ in 0..steps {
@@ -121,11 +124,11 @@ priv fn live(a: App) needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, bgpu.Gpu
         let frame = try { surface.get_current_texture(d)? } catch { e => {
             if e is .Lost | .Validation { fail bgpu.Error { kind: .DeviceLost, message: "presentation failed: $e" } }
             if e is .Outdated { surface.configure(d, config) }
-            state.previous = std.perf.now_ns()
+            state.previous = std.sys.Clock.now()
             std.time.sleep(std.time.millis(15))
             continue
         } }
-        let target = d.create_view(frame.texture())
+        let target = d.create_view(frame.texture(), .{ format: .Some(format) })
         let encoder = d.create_command_encoder()
         if pending {
             let orbit = state.camera
@@ -145,7 +148,7 @@ priv fn live(a: App) needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, bgpu.Gpu
         }
         let errors = d.take_errors()
         if !errors.is_empty() { fail errors[0].clone() }
-        let now = std.perf.now_ns()
+        let now = std.sys.Clock.now()
         pending = false
         if new_state {
             updates += 1

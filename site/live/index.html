@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>bphysics — Live sluice</title>
+  <meta name="description" content="Run the coupled sluice in your browser. bcompute water on WebGPU and bbox3d rigid bodies in WebAssembly, built from the same Blood source as the native demo.">
+  <meta name="theme-color" content="#080d15">
+  <link rel="icon" href="../mark.svg">
+  <link rel="stylesheet" href="live.css">
+  <script src="live.js" type="module"></script>
+</head>
+<body>
+<main id="stage"></main>
+<form id="card">
+  <a class="brand" href="../index.html"><img src="../mark.svg" alt="" width="26" height="26">bphysics</a>
+  <h1>Live sluice</h1>
+  <p>Open the gate and let the water turn the wheel. This is the native demo compiled for the browser. Your GPU moves the water, and WebAssembly moves the wheel and the gate.</p>
+  <fieldset>
+    <legend>Water particles</legend>
+    <div class="sizes">
+      <label><input type="radio" name="particles" value="100000"><span>100k</span></label>
+      <label><input type="radio" name="particles" value="250000" checked><span>250k</span></label>
+      <label><input type="radio" name="particles" value="500000"><span>500k</span></label>
+      <label><input type="radio" name="particles" value="1000000"><span>1M</span></label>
+    </div>
+  </fieldset>
+  <button id="start">Start</button>
+  <p id="status" role="status">Downloads about 1 MB. More particles need a faster GPU.</p>
+  <p id="links"><a href="../index.html">Recordings and benchmarks</a> · <a href="notices.txt">Licenses</a></p>
+  <noscript><p>The live demo needs JavaScript. The <a href="../index.html">recordings</a> do not.</p></noscript>
+</form>
+<nav id="touch" aria-label="Sluice controls" hidden>
+  <button data-key="g">Gate</button>
+  <button data-key="b">Generator</button>
+  <button data-key="p">Pump</button>
+  <button data-key=" ">Pause</button>
+  <button data-key="r">Restart</button>
+  <button data-key="Escape">Exit</button>
+</nav>
+</body>
+</html>
