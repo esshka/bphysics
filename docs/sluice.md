@@ -49,6 +49,10 @@ The upper right shows elapsed simulation time, measured physics ticks per second
 
 With `--one-way`, the blades still block water and the GPU measures the impulses. The rotor never receives them and stays at rest. With `--free`, it still receives impulses but starts with the generator disconnected. The hinge has no motor in either mode.
 
+`--benchmark` scores up to 2,048 frames. GPU timing uses four queries per frame. Runs longer than 1,024 frames span two query sets and include the interval between them. If timestamps are unavailable or invalid, the program reports wall time for the full run and explains why it omitted GPU statistics.
+
+With `--tile 6`, four packed copies need 16,400 bytes of workgroup storage. On a device with a 16,384-byte limit, the solver can use 8,208 bytes of plain 32-bit sums instead. It reports this change on stderr when streaming raw frames. The particle count, tile width and fixed-point scale stay the same.
+
 ## In a browser
 
 The [live page](https://esshka.github.io/bphysics/live/) runs the same program. Blood compiles it to WebAssembly, bnaga writes the shaders as WGSL, and bgpu calls WebGPU. The rigid world runs on the page's main thread. [sluice-web](../apps/sluice-web/main.blood) is the entry point, and [page.blood](../apps/sluice/page.blood) gets the time from the page and writes text to its console.

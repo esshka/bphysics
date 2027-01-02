@@ -1,0 +1,84 @@
+namespace bphysics_gpu
+
+test "water tile storage changes at the fixed point scale boundaries" {
+    for lanes in [32u32, 64] {
+        for n in [250000u32, 520772, 520773, 1000000, 1038020, 1038021, 1048576] {
+            let water = bphysics.Water { reference_volume: 1.0, particles: n, tile: 6, lanes }
+            let plan = bphysics.Liquid.new(water, .Packed)?.plan()
+            let fitted = plan.fit_tile(16384)?
+            let scale = if n == 250000 { 1024.0f32 } else if n <= 520772 { 512.0f32 }
+                        else if n <= 1038020 { 256.0f32 } else { 128.0f32 }
+            assert plan.scale() == scale && fitted.scale() == scale
+            let t = fitted.tile_layout()
+            let four = if lanes == 32 { scale == 256.0 } else { scale == 128.0 }
+            let two = lanes == 32 && scale == 128.0
+            assert t.bytes == 8208 && t.fallback == four
+            assert (t.kind is .Packed) == two
+            assert t.copies == (if two { 2u32 } else { 1u32 })
+            if four { assert plan.tile_layout().bytes == 16400 }
+        }
+    }
+}
+
+// Compare both custom transfers after physical sorting and delayed feedback.
+// The static collider lets both systems use the same unchanging world.
+priv fn check_water_tiles(d: bgpu.Device, n: u32, lanes: u32, drain: bool)
+    needs { bgpu.Gpu, std.Log } fails { bgpu.Error, mpm.Invalid, bbox3d.WorldError } {
+    let water = bphysics.Water { reference_volume: 1.0, side: 64, particles: n, lanes }
+    let control = bphysics.Liquid.new(water, .Packed)?
+    water.tile = 6
+    let candidate = bphysics.Liquid.new(water, .Packed)?
+    let start = control.plan().drop_scene()
+    // ID zero reaches either the intake on tick zero or the side drain.
+    start[0] = mpm.Particle { x: 2.0, y: 5.0, z: 5.0 }
+    let world = bbox3d.World.new(bbox3d.WorldDef { gravity: bbox3d.Vec3.ZERO })?
+    let id = world.create_body(bbox3d.BodyDef { position: control.to_world(bbox3d.Vec3.new(32.0, 32.0, 32.0)) })?
+    let box = bphysics.Collider { body: id, half: bbox3d.Vec3.splat(water.cell_m) }
+    let options = Options { drain }
+    let path: Option<bphysics.Pump> = if drain { .None } else {
+        .Some(bphysics.Pump {
+            intake: bbox3d.AABB.new(bbox3d.Vec3.ZERO, bbox3d.Vec3.splat(1.5)),
+            supply: bbox3d.AABB.new(bbox3d.Vec3.splat(3.0), bbox3d.Vec3.splat(3.5)),
+            velocity: bbox3d.Vec3.ZERO,
+        })
+    }
+    let a = System.open(d, control, start, .None, [box], options, path)?
+    defer a.close()
+    let b = System.open(d, candidate, start, .None, [box], options, path)?
+    defer b.close()
+    assert !a.tile_layout().fallback && b.tile_layout().fallback == (d.limits().max_compute_workgroup_storage_size < 16400)
+    a.enable_pump(true)
+    b.enable_pump(true)
+    for _ in 0..3u32 {
+        a.advance(mut world)?
+        b.advance(mut world)?
+        assert a.flow().particles == b.flow().particles && a.flow().lift_joules == b.flow().lift_joules
+        assert a.reaction(id).linear.sub(b.reaction(id).linear).length_squared() == 0.0
+        assert a.reaction(id).angular.sub(b.reaction(id).angular).length_squared() == 0.0
+    }
+    let x = a.snapshot()?
+    let y = b.snapshot()?
+    if drain { assert y[0].x == DRAIN_PARK } else { assert b.flow().particles == 1 }
+    assert x.len() == n.to_u64() && y.len() == x.len()
+    for i in 0..x.len() {
+        assert x[i].x == y[i].x && x[i].y == y[i].y && x[i].z == y[i].z
+        assert x[i].vx == y[i].vx && x[i].vy == y[i].vy && x[i].vz == y[i].vz && x[i].volume == y[i].volume
+    }
+}
+
+@tag("gpu")
+test "tile six matches tile four for packed pump and drain with partial groups" {
+    provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null } {
+        let instance = bgpu.Instance.new()
+        defer instance.close()
+        let adapter = instance.request_adapter(power_preference: .HighPerformance)?
+        defer adapter.close()
+        let needed = mpm_gpu.required(.Packed)
+        if !adapter.features().contains(needed) { return }
+        let d = adapter.request_device(required_features: needed)?
+        defer d.close()
+        d.keep_errors()
+        check_water_tiles(d, 520773, 32, false)?
+        check_water_tiles(d, 1038021, 64, true)?
+    } }
+}

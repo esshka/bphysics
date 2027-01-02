@@ -28,6 +28,8 @@ for _ in 0..60 {
 
 Read `sim.particle_buffer()` on the same GPU queue. Bind the first two float4 attributes with a 32-byte stride and draw `sim.liquid().options().particles` live records. Each record contains `(x', y', z', J)` and `(vx', vy', vz', tag)`. Padded lanes are private. On NVIDIA with Vulkan the solver sorts the records in memory and `tag` is −(ID + 1). Elsewhere the index is the ID and `tag` is zero. `snapshot()` always returns particles in ID order. The [renderer](../apps/sluice/render.blood) uses one point per sample on Metal. A CPU `snapshot()` synchronizes with the queue and validates the state. Reserve it for diagnostics.
 
+Call `sim.tile_layout()` to inspect the transfer layout chosen when the system opened. Its `bytes` and `limit` fields give the required and granted workgroup storage in bytes. If `fallback` is true, the Packed transfer uses plain 32-bit sums locally and retains its sorting and particle IDs. The original `liquid.plan()` has no device limit.
+
 ### Coordinates and time
 
 The grid origin is a world position. Y points up. Let `h = cell_m`, `U = limit_m_s / 8`, and `ρ₀` be the reference density.

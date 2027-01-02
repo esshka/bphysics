@@ -1,0 +1,106 @@
+namespace sluice
+
+test "two timed passes per frame fit through frame 2048" {
+    provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null } {
+        let d = bgpu.Device.noop(required_features: bgpu_types.Features.TIMESTAMP_QUERY)?
+        defer d.close()
+        d.keep_errors()
+        let scope = bgpu.Scope.new()
+        defer scope.close(d)
+        assert benchmark_timer(d, mut scope, 1).is_some()
+        assert benchmark_timer(d, mut scope, 1024).is_some()
+        assert benchmark_timer(d, mut scope, 1025).is_some()
+        assert benchmark_timer(d, mut scope, 2048).is_some()
+        assert benchmark_timer(d, mut scope, 2049).is_none()
+        assert benchmark_timer(d, mut scope, std.u32.MAX).is_none()
+        assert d.take_errors().is_empty()
+    } }
+}
+
+test "completion intervals include the gap between query sets" {
+    for frames in [1024u64, 1025, 2048] {
+        provide { std.sys.Stdio.Capture } {
+            let ticks: Vec<u64> = []
+            // Make the gap from frame 1024 to 1025 the only missed deadline.
+            for i in 0..(4 * frames) {
+                let offset = if i < 4096 { 1u64 } else { 21u64 }
+                ticks.push(i + offset)
+            }
+            breakdown(ticks, 1000000.0, frames)?
+            let out = std.sys.Stdio.Capture.stdout_text()?
+            assert out.contains("GPU completion interval median 4.000 ms")
+            if frames == 1024 { assert out.contains("1023/1023") }
+            if frames == 1025 { assert out.contains("1023/1024") }
+            if frames == 2048 { assert out.contains("2046/2047") }
+        }
+    }
+}
+
+test "one frame has GPU spans but no completion interval" {
+    provide { std.sys.Stdio.Capture } {
+        breakdown([1, 1000001, 1000001, 3000001], 1.0, 1)?
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("GPU mean compute 1.000 ms  render 2.000 ms  latency 3.000 ms")
+        assert !out.contains("GPU completion")
+    }
+}
+
+test "invalid timestamps discard the entire GPU breakdown" {
+    provide { std.sys.Stdio.Capture } {
+        breakdown([1, 2, 3, 4], 1.0, 2)?
+        breakdown([1, 2, 3, 4], 0.0, 1)?
+        breakdown([0, 2, 3, 4], 1.0, 1)?
+        breakdown([1, 2, 0, 4], 1.0, 1)?
+        breakdown([1, 2, 3, 4, 5, 5, 6, 7], 1.0, 2)?
+        breakdown([1, 2, 3, 4, 1, 2, 3, 4], 1.0, 2)?
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.lines().len() == 6
+        for line in out.lines() { assert line.starts_with("Wall-only timing: invalid GPU timestamp") }
+    }
+}
+
+test "the benchmark accepts 2048 frames and rejects 2049" {
+    let a = cli.parse<App>(["--benchmark", "--frames", "2048"])?
+    check_args(a)?
+    a.frames = 2049
+    assert (try check_args(a)).is_err()
+}
+
+// Request only the solver features, even on a timestamp-capable adapter.
+@tag("gpu")
+@timeout(ms: 180000)
+test "benchmarks without timestamp support score every requested tick" {
+    provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null } {
+        let instance = bgpu.Instance.new()
+        defer instance.close()
+        let adapter = instance.request_adapter(power_preference: .HighPerformance)?
+        defer adapter.close()
+        let mode = mpm_gpu.preferred(adapter)
+        let d = adapter.request_device(required_features: mpm_gpu.required(mode))?
+        defer d.close()
+        d.keep_errors()
+        assert !d.features().contains(bgpu_types.Features.TIMESTAMP_QUERY)
+        let a = cli.parse<App>(["--benchmark"])?
+        for n in [1000000u32, 250000u32] {
+            a.particles = n
+            a.clean = n == 250000
+            let liquid = water(n, mode, a.rebin, a.tile, a.lanes)?
+            for frames in [1u32, 1024u32, 1025u32, 2048u32] {
+                a.frames = frames
+                let rig = make_rig()?
+                provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+                    let sim = start(d, rig, a, liquid)?
+                    defer sim.close()
+                    capture(a, d, mut rig, mut sim)?
+                    assert sim.ticks() == frames.to_u64()
+                    let out = std.sys.Stdio.Capture.stdout_text()?
+                    assert out.contains("$frames offscreen ticks + draws  preroll 0  wall ")
+                    assert out.contains("Wall-only timing")
+                    assert !out.contains("GPU mean")
+                    assert !out.contains("GPU completion")
+                    assert out.contains("timestamp queries unavailable")
+                }
+            }
+        }
+    } }
+}

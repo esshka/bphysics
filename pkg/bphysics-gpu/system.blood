@@ -71,6 +71,8 @@ pub fn System.open(d: bgpu.Device, liquid: bphysics.Liquid, initial: [mpm.Partic
         if index == bodies.len() { bodies.push(shape.body) }
         owners.push(index)
     }
+    // The pump and drain build the transfer before Solver.open_configured.
+    let plan = liquid.plan().fit_tile(d.limits().max_compute_workgroup_storage_size)?
     let reactions = Vec.filled(bodies.len(), bphysics.Reaction {})
     let resources = bgpu.Scope.new()
     errdefer resources.close(d)
@@ -87,18 +89,18 @@ pub fn System.open(d: bgpu.Device, liquid: bphysics.Liquid, initial: [mpm.Partic
         let converted = path.in_grid(liquid)?
         let phase = resources.keep(d.create_buffer(label: "pump phase", size: 16,
             usage: bgpu_types.BufferUsages.UNIFORM | DST))
-        let module = pump_kernel(liquid.plan(), field, converted, meter)
+        let module = pump_kernel(plan, field, converted, meter)
         custom = .Some(mpm_gpu.CustomTransfer { module: move module, extra: [phase, forces] })
         pump = .Some(phase)
     }
     let gone: Option<bgpu.Buffer> = .None
     if options.drain {
-        let flags = resources.keep(d.create_buffer(label: "drained", size: liquid.plan().options().particles.to_u64() * 4, usage: STORAGE | DST))
-        custom = .Some(mpm_gpu.CustomTransfer { module: drain_kernel(liquid.plan(), field), extra: [flags] })
+        let flags = resources.keep(d.create_buffer(label: "drained", size: plan.options().particles.to_u64() * 4, usage: STORAGE | DST))
+        custom = .Some(mpm_gpu.CustomTransfer { module: drain_kernel(plan, field), extra: [flags] })
         gone = .Some(flags)
     }
     let integration = mpm_gpu.Integration { keep_mass: true, cache_initial: true }
-    let fluid = mpm_gpu.Solver.open_configured(d, liquid.plan(), initial, field, false, integration, move custom)?
+    let fluid = mpm_gpu.Solver.open_configured(d, plan, initial, field, false, integration, move custom)?
     errdefer fluid.close()
     let receipts: Vec<Receipt> = []
     for _ in 0..options.latency {
@@ -132,6 +134,8 @@ pub fn System.close(move s: System) needs { bgpu.Gpu, std.Log } {
 }
 
 pub fn System.ticks(s: System) -> u64 { s.tick }
+/// Device-fitted transfer storage. The input liquid remains device-independent.
+pub fn System.tile_layout(s: System) -> mpm.TileLayout { s.fluid.plan().tile_layout() }
 pub fn System.particle_buffer(s: System) -> bgpu.Buffer { s.fluid.particle_buffer() }
 pub fn System.tile_count(s: System) -> u32 { s.sweep.tiles.touched.len().to_u32() }
 pub fn System.liquid(s: System) -> view bphysics.Liquid from { s } { s.liquid }

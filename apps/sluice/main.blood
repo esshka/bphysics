@@ -58,8 +58,8 @@ priv fn check_args(a: App) fails { mpm.Invalid } {
     if a.preroll > 3600 || (a.preroll > 0 && !a.benchmark) {
         fail mpm.Invalid { message: "use --preroll 0..3600 with --benchmark" }
     }
-    if a.benchmark && (a.frames > 2048 || a.snapshot.is_some() || a.diagnose) {
-        fail mpm.Invalid { message: "--benchmark takes up to 2048 frames and excludes other modes" }
+    if a.benchmark && (a.frames > MAX_BENCHMARK_FRAMES || a.snapshot.is_some() || a.diagnose) {
+        fail mpm.Invalid { message: "--benchmark takes up to $MAX_BENCHMARK_FRAMES frames and excludes other modes" }
     }
     if a.diagnose && a.snapshot.is_some() { fail mpm.Invalid { message: "--diagnose excludes --snapshot" } }
     if a.stream && (a.frames == 0 || a.frames > 2147483647 || a.snapshot.is_some() || a.diagnose || a.benchmark) {
@@ -71,11 +71,20 @@ priv fn check_args(a: App) fails { mpm.Invalid } {
 }
 
 priv fn start(d: bgpu.Device, rig: Rig, a: App, liquid: bphysics.Liquid) -> bphysics_gpu.System
-    needs { bgpu.Gpu, std.Log } fails { bgpu.Error, mpm.Invalid } {
+    needs { bgpu.Gpu, std.Log, std.sys.Stdio } fails { bgpu.Error, mpm.Invalid, std.sys.IoError } {
     let field = channel(liquid.plan())?
     let initial = reservoir(liquid)
     let options = bphysics_gpu.Options { latency: a.latency, feedback: !a.one_way }
-    bphysics_gpu.System.open(d, liquid, initial, .Some(field), rig.shapes, options, .Some(return_pipe()))?
+    let sim = bphysics_gpu.System.open(d, liquid, initial, .Some(field), rig.shapes, options, .Some(return_pipe()))?
+    errdefer sim.close()
+    let tile = sim.tile_layout()
+    if tile.fallback {
+        let requested = liquid.plan().tile_layout()
+        let message = "Packed tile ${a.tile} fallback to plain 32-bit sums (copies=${tile.copies}, ${tile.bytes} bytes). "
+        message.push("${requested.copies} packed copies need ${requested.bytes} workgroup bytes, device grants ${tile.limit}.")
+        if a.stream { std.sys.Stdio.eprintln(message) } else { std.sys.Stdio.write_out("$message\n")? }
+    }
+    move sim
 }
 
 priv fn schedule(mut r: Rig, a: App, age: u64) {
