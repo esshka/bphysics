@@ -66,41 +66,86 @@ test "the benchmark accepts 2048 frames and rejects 2049" {
     assert (try check_args(a)).is_err()
 }
 
-// Request only the solver features, even on a timestamp-capable adapter.
-@tag("gpu")
-@timeout(ms: 180000)
-test "benchmarks without timestamp support score every requested tick" {
-    provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null } {
-        let instance = bgpu.Instance.new()
-        defer instance.close()
-        let adapter = instance.request_adapter(power_preference: .HighPerformance)?
-        defer adapter.close()
-        let mode = mpm_gpu.preferred(adapter)
-        let d = adapter.request_device(required_features: mpm_gpu.required(mode))?
-        defer d.close()
-        d.keep_errors()
-        assert !d.features().contains(bgpu_types.Features.TIMESTAMP_QUERY)
-        let a = cli.parse<App>(["--benchmark"])?
-        for n in [1000000u32, 250000u32] {
-            a.particles = n
-            a.clean = n == 250000
-            let liquid = water(n, mode, a.rebin, a.tile, a.lanes)?
-            for frames in [1u32, 1024u32, 1025u32, 2048u32] {
-                a.frames = frames
-                let rig = make_rig()?
-                provide { std.sys.Stdio.Capture, std.sys.MemFs } {
-                    let sim = start(d, rig, a, liquid)?
-                    defer sim.close()
-                    capture(a, d, mut rig, mut sim)?
-                    assert sim.ticks() == frames.to_u64()
-                    let out = std.sys.Stdio.Capture.stdout_text()?
-                    assert out.contains("$frames offscreen ticks + draws  preroll 0  wall ")
-                    assert out.contains("Wall-only timing")
-                    assert !out.contains("GPU mean")
-                    assert !out.contains("GPU completion")
-                    assert out.contains("timestamp queries unavailable")
-                }
+priv fn check_benchmark_frames(d: bgpu.Device, mode: mpm.Accumulation, a: App)
+    needs { bgpu.Gpu, std.Log, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Fs }
+    fails { mpm.Invalid, bgpu.Error, bbox3d.WorldError, std.sys.IoError, std.Malformed } {
+    let liquid = water(a.particles, mode, a.rebin, a.tile, a.lanes)?
+    let rig = make_rig()?
+    let sim = start(d, rig, a, liquid)?
+    defer sim.close()
+    capture(a, d, mut rig, mut sim)?
+    assert sim.ticks() == a.frames.to_u64()
+    let out = std.sys.Stdio.Capture.stdout_text()?
+    assert out.contains("${a.frames} offscreen ticks + draws  preroll 0  wall ")
+    if d.features().contains(bgpu_types.Features.TIMESTAMP_QUERY) {
+        assert out.contains("GPU mean compute")
+        assert out.contains("GPU completion interval median")
+        assert out.contains("/${a.frames - 1}\n")
+        assert !out.contains("Wall-only timing")
+    } else {
+        assert out.contains("Wall-only timing: GPU timestamp queries unavailable")
+        assert !out.contains("GPU mean")
+        assert !out.contains("GPU completion")
+    }
+}
+
+priv fn check_gpu_benchmarks(counts: [u32], lengths: [u32], timestamps: bool)
+    needs { bgpu.Gpu, std.Log, std.sys.Stdio }
+    fails { bgpu.Error, mpm.Invalid, bbox3d.WorldError, std.sys.IoError, std.Malformed, cli.Usage } {
+    let instance = bgpu.Instance.new()
+    defer instance.close()
+    let adapter = try { instance.request_adapter(power_preference: .HighPerformance)? } catch { e => {
+        if !(e.kind is .Unavailable) { fail move e }
+        std.sys.Stdio.eprintln("Skipped GPU benchmark: ${e.message}")
+        return
+    } }
+    defer adapter.close()
+    let mode = mpm_gpu.preferred(adapter)
+    let timer = bgpu_types.Features.TIMESTAMP_QUERY
+    if timestamps && !adapter.features().contains(timer) {
+        std.sys.Stdio.eprintln("Skipped GPU timestamp test: adapter lacks timestamp queries")
+        return
+    }
+    // Leave timestamps disabled for the wall-only cases even on capable hardware.
+    let features = mpm_gpu.required(mode)
+    if timestamps { features = features.union(timer) }
+    let d = adapter.request_device(required_features: features)?
+    defer d.close()
+    d.keep_errors()
+    assert d.features().contains(timer) == timestamps
+    let a = cli.parse<App>(["--benchmark"])?
+    for n in counts {
+        a.particles = n
+        a.clean = n == 250000
+        for frames in lengths {
+            a.frames = frames
+            provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+                check_benchmark_frames(d, mode, a)?
             }
+            if timestamps { std.sys.Stdio.eprintln("${adapter.get_info().name}: verified ${frames - 1} GPU intervals") }
         }
+    }
+}
+
+@tag("gpu")
+test "a short benchmark scores wall time without timestamp support" {
+    provide { std.Unsafe, std.sys.SystemStdio } { provide { bgpu.Gpu, std.Log.Null } {
+        check_gpu_benchmarks([250000], [1], false)?
+    } }
+}
+
+@tag("gpu")
+@tag("slow")
+test "benchmarks without timestamp support score every requested tick" {
+    provide { std.Unsafe, std.sys.SystemStdio } { provide { bgpu.Gpu, std.Log.Null } {
+        check_gpu_benchmarks([1000000, 250000], [1, 1024, 1025, 2048], false)?
+    } }
+}
+
+@tag("gpu")
+@tag("slow")
+test "1025 rendered frames yield 1024 GPU intervals across two query sets" {
+    provide { std.Unsafe, std.sys.SystemStdio } { provide { bgpu.Gpu, std.Log.Null } {
+        check_gpu_benchmarks([250000], [1025], true)?
     } }
 }

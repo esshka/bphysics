@@ -154,7 +154,12 @@ pub fn System.reaction(s: System, body: bbox3d.BodyId) -> bphysics.Reaction {
 /// Synchronizes the queue. For explicit diagnostics only.
 pub fn System.snapshot(s: System) -> Vec<mpm.Particle>
     needs { bgpu.Gpu, std.Log } fails { mpm.Invalid, bgpu.Error } {
-    s.fluid.snapshot()?
+    // A fresh readback already waits. A cached copy must also cover work
+    // the caller submitted on the same queue since the previous snapshot.
+    let before = s.fluid.readback_stats().submissions
+    let particles = s.fluid.snapshot()?
+    if s.fluid.readback_stats().submissions == before { bcompute_gpu.wait(s.device)? }
+    particles
 }
 
 priv fn receive(d: bgpu.Device, mut r: Receipt, liquid: bphysics.Liquid, owners: [u64],
