@@ -5,6 +5,21 @@ All notable changes for users of the packages in `pkg/`. They share one version.
 Versions follow [SemVer](https://semver.org). While the major version is 0, a breaking change
 raises the minor number and everything else raises the patch number.
 
+## [0.2.2] - 2027-01-02
+
+### Added
+
+- `System.tile_layout()` reports the transfer layout selected for the device, including workgroup storage and any fallback.
+
+### Changed
+
+- Updated bcompute to [0.2.3](https://github.com/esshka/bcompute/releases/tag/v0.2.3). Repeated `System.snapshot()` calls reuse cached particle data and still wait for work submitted to the same queue.
+
+### Fixed
+
+- Packed transfers now use 32-bit component sums when the packed copies exceed the device's workgroup storage limit. This lets tile 6 run at the requested particle count and fixed-point scale, including with a pump or drain.
+- The sluice benchmark reports GPU timings through 2,048 frames, including the interval between query sets. It explains when missing or invalid timestamps require wall timing alone.
+
 ## [0.2.1] - 2027-01-01
 
 ### Changed

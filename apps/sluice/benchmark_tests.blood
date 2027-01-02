@@ -1,0 +1,151 @@
+namespace sluice
+
+test "two timed passes per frame fit through frame 2048" {
+    provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null } {
+        let d = bgpu.Device.noop(required_features: bgpu_types.Features.TIMESTAMP_QUERY)?
+        defer d.close()
+        d.keep_errors()
+        let scope = bgpu.Scope.new()
+        defer scope.close(d)
+        assert benchmark_timer(d, mut scope, 1).is_some()
+        assert benchmark_timer(d, mut scope, 1024).is_some()
+        assert benchmark_timer(d, mut scope, 1025).is_some()
+        assert benchmark_timer(d, mut scope, 2048).is_some()
+        assert benchmark_timer(d, mut scope, 2049).is_none()
+        assert benchmark_timer(d, mut scope, std.u32.MAX).is_none()
+        assert d.take_errors().is_empty()
+    } }
+}
+
+test "completion intervals include the gap between query sets" {
+    for frames in [1024u64, 1025, 2048] {
+        provide { std.sys.Stdio.Capture } {
+            let ticks: Vec<u64> = []
+            // Make the gap from frame 1024 to 1025 the only missed deadline.
+            for i in 0..(4 * frames) {
+                let offset = if i < 4096 { 1u64 } else { 21u64 }
+                ticks.push(i + offset)
+            }
+            breakdown(ticks, 1000000.0, frames)?
+            let out = std.sys.Stdio.Capture.stdout_text()?
+            assert out.contains("GPU completion interval median 4.000 ms")
+            if frames == 1024 { assert out.contains("1023/1023") }
+            if frames == 1025 { assert out.contains("1023/1024") }
+            if frames == 2048 { assert out.contains("2046/2047") }
+        }
+    }
+}
+
+test "one frame has GPU spans but no completion interval" {
+    provide { std.sys.Stdio.Capture } {
+        breakdown([1, 1000001, 1000001, 3000001], 1.0, 1)?
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("GPU mean compute 1.000 ms  render 2.000 ms  latency 3.000 ms")
+        assert !out.contains("GPU completion")
+    }
+}
+
+test "invalid timestamps discard the entire GPU breakdown" {
+    provide { std.sys.Stdio.Capture } {
+        breakdown([1, 2, 3, 4], 1.0, 2)?
+        breakdown([1, 2, 3, 4], 0.0, 1)?
+        breakdown([0, 2, 3, 4], 1.0, 1)?
+        breakdown([1, 2, 0, 4], 1.0, 1)?
+        breakdown([1, 2, 3, 4, 5, 5, 6, 7], 1.0, 2)?
+        breakdown([1, 2, 3, 4, 1, 2, 3, 4], 1.0, 2)?
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.lines().len() == 6
+        for line in out.lines() { assert line.starts_with("Wall-only timing: invalid GPU timestamp") }
+    }
+}
+
+test "the benchmark accepts 2048 frames and rejects 2049" {
+    let a = cli.parse<App>(["--benchmark", "--frames", "2048"])?
+    check_args(a)?
+    a.frames = 2049
+    assert (try check_args(a)).is_err()
+}
+
+priv fn check_benchmark_frames(d: bgpu.Device, mode: mpm.Accumulation, a: App)
+    needs { bgpu.Gpu, std.Log, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Fs }
+    fails { mpm.Invalid, bgpu.Error, bbox3d.WorldError, std.sys.IoError, std.Malformed } {
+    let liquid = water(a.particles, mode, a.rebin, a.tile, a.lanes)?
+    let rig = make_rig()?
+    let sim = start(d, rig, a, liquid)?
+    defer sim.close()
+    capture(a, d, mut rig, mut sim)?
+    assert sim.ticks() == a.frames.to_u64()
+    let out = std.sys.Stdio.Capture.stdout_text()?
+    assert out.contains("${a.frames} offscreen ticks + draws  preroll 0  wall ")
+    if d.features().contains(bgpu_types.Features.TIMESTAMP_QUERY) {
+        assert out.contains("GPU mean compute")
+        assert out.contains("GPU completion interval median")
+        assert out.contains("/${a.frames - 1}\n")
+        assert !out.contains("Wall-only timing")
+    } else {
+        assert out.contains("Wall-only timing: GPU timestamp queries unavailable")
+        assert !out.contains("GPU mean")
+        assert !out.contains("GPU completion")
+    }
+}
+
+priv fn check_gpu_benchmarks(counts: [u32], lengths: [u32], timestamps: bool)
+    needs { bgpu.Gpu, std.Log, std.sys.Stdio }
+    fails { bgpu.Error, mpm.Invalid, bbox3d.WorldError, std.sys.IoError, std.Malformed, cli.Usage } {
+    let instance = bgpu.Instance.new()
+    defer instance.close()
+    let adapter = try { instance.request_adapter(power_preference: .HighPerformance)? } catch { e => {
+        if !(e.kind is .Unavailable) { fail move e }
+        std.sys.Stdio.eprintln("Skipped GPU benchmark: ${e.message}")
+        return
+    } }
+    defer adapter.close()
+    let mode = mpm_gpu.preferred(adapter)
+    let timer = bgpu_types.Features.TIMESTAMP_QUERY
+    if timestamps && !adapter.features().contains(timer) {
+        std.sys.Stdio.eprintln("Skipped GPU timestamp test: adapter lacks timestamp queries")
+        return
+    }
+    // Leave timestamps disabled for the wall-only cases even on capable hardware.
+    let features = mpm_gpu.required(mode)
+    if timestamps { features = features.union(timer) }
+    let d = adapter.request_device(required_features: features)?
+    defer d.close()
+    d.keep_errors()
+    assert d.features().contains(timer) == timestamps
+    let a = cli.parse<App>(["--benchmark"])?
+    for n in counts {
+        a.particles = n
+        a.clean = n == 250000
+        for frames in lengths {
+            a.frames = frames
+            provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+                check_benchmark_frames(d, mode, a)?
+            }
+            if timestamps { std.sys.Stdio.eprintln("${adapter.get_info().name}: verified ${frames - 1} GPU intervals") }
+        }
+    }
+}
+
+@tag("gpu")
+test "a short benchmark scores wall time without timestamp support" {
+    provide { std.Unsafe, std.sys.SystemStdio } { provide { bgpu.Gpu, std.Log.Null } {
+        check_gpu_benchmarks([250000], [1], false)?
+    } }
+}
+
+@tag("gpu")
+@tag("slow")
+test "benchmarks without timestamp support score every requested tick" {
+    provide { std.Unsafe, std.sys.SystemStdio } { provide { bgpu.Gpu, std.Log.Null } {
+        check_gpu_benchmarks([1000000, 250000], [1, 1024, 1025, 2048], false)?
+    } }
+}
+
+@tag("gpu")
+@tag("slow")
+test "1025 rendered frames yield 1024 GPU intervals across two query sets" {
+    provide { std.Unsafe, std.sys.SystemStdio } { provide { bgpu.Gpu, std.Log.Null } {
+        check_gpu_benchmarks([250000], [1025], true)?
+    } }
+}

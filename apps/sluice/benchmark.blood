@@ -1,12 +1,31 @@
 namespace sluice
 
+// Physics and rendering each write a beginning and an end timestamp.
+priv const PASSES_PER_FRAME: u32 = 2
+priv const QUERIES_PER_FRAME: u32 = 2 * PASSES_PER_FRAME
+priv const MAX_BENCHMARK_FRAMES: u32 = 2048
+
+priv fn benchmark_timer(d: bgpu.Device, mut scope: bgpu.Scope, frames: u32) -> Option<bcompute_gpu.Timestamps>
+    needs { bgpu.Gpu, std.Log } {
+    // bcompute pages query pairs and resolves them into a single timeline.
+    if frames > MAX_BENCHMARK_FRAMES { return .None }
+    bcompute_gpu.Timestamps.create(d, mut scope, PASSES_PER_FRAME * frames)
+}
+
 priv fn format_time(ms: f64) -> str { std.text.fmt_f64_fixed(ms, 3) }
 
-priv fn breakdown(d: bgpu.Device, timer: bcompute_gpu.Timestamps)
-    needs { bgpu.Gpu, std.Log, std.sys.Stdio } fails { bgpu.Error, std.sys.IoError } {
-    let ticks = timer.ticks(d)?
-    let ms = d.get_timestamp_period().to_f64() * 0.000001
-    let frames = ticks.len() / 4
+priv fn wall_only(reason: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("Wall-only timing: $reason\n")?
+}
+
+priv fn breakdown(ticks: [u64], period: f32, frames: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let stride = QUERIES_PER_FRAME.to_u64()
+    if frames == 0 || frames > MAX_BENCHMARK_FRAMES.to_u64() ||
+        ticks.len() != frames * stride || !period.is_finite() || period <= 0.0 {
+        wall_only("invalid GPU timestamp count or period")?
+        return
+    }
+    let ms = period.to_f64() * 0.000001
     let compute = 0.0f64
     let render = 0.0f64
     let intervals: Vec<f64> = Vec.with_capacity(frames)
@@ -14,12 +33,12 @@ priv fn breakdown(d: bgpu.Device, timer: bcompute_gpu.Timestamps)
     let under = 0u64
     let elapsed = 0.0f64
     for i in 0..frames {
-        let a = ticks[4*i]
-        let b = ticks[4*i+1]
-        let c = ticks[4*i+2]
-        let e = ticks[4*i+3]
-        if a >= b || c >= e || e <= a || e <= previous {
-            std.sys.Stdio.write_out("GPU timestamp pairs unavailable, use wall timing\n")?
+        let a = ticks[stride*i]
+        let b = ticks[stride*i+1]
+        let c = ticks[stride*i+2]
+        let e = ticks[stride*i+3]
+        if a == 0 || a >= b || c == 0 || c >= e || e <= a || e <= previous {
+            wall_only("invalid GPU timestamp pairs or completion order")?
             return
         }
         let total = (e-a).to_f64() * ms
@@ -51,7 +70,7 @@ priv fn benchmark(a: App, d: bgpu.Device, mut rig: Rig, mut sim: bphysics_gpu.Sy
     let frames = if a.frames == 0 { 480u32 } else { a.frames }
     let scope = bgpu.Scope.new()
     defer scope.close(d)
-    let timer = bcompute_gpu.Timestamps.create(d, mut scope, 2 * frames)
+    let timer = benchmark_timer(d, mut scope, frames)
     let orbit = Camera { panel: !a.clean }
     for _ in 0..5 {
         tick(mut rig, mut sim)?
@@ -78,8 +97,8 @@ priv fn benchmark(a: App, d: bgpu.Device, mut rig: Rig, mut sim: bphysics_gpu.Sy
         let physics: Option<bgpu.PassTimestampWrites> = .None
         let render: Option<bgpu.PassTimestampWrites> = .None
         if timer is .Some(t) {
-            physics = .Some(t.pair(index * 2))
-            render = .Some(t.pair(index * 2 + 1))
+            physics = .Some(t.pair(index * PASSES_PER_FRAME))
+            render = .Some(t.pair(index * PASSES_PER_FRAME + 1))
         }
         schedule(mut rig, a, sim.ticks())
         tick(mut rig, mut sim, physics)?
@@ -94,6 +113,16 @@ priv fn benchmark(a: App, d: bgpu.Device, mut rig: Rig, mut sim: bphysics_gpu.Sy
     let frame = (std.perf.now_ns() - start).to_f64() * 0.000001 / frames.to_f64()
     let rate = std.text.fmt_f64_fixed(1000.0 / frame, 2)
     std.sys.Stdio.write_out("${a.width}x${a.height}  $frames offscreen ticks + draws  preroll ${a.preroll}  wall ${format_time(frame)} ms/frame  $rate fps\n")?
-    if timer is .Some(t) { breakdown(d, t)? }
+    if timer is .Some(t) {
+        match move try t.ticks(d) {
+            .Ok(ticks) => breakdown(ticks, d.get_timestamp_period(), frames.to_u64())?
+            .Err(e) => {
+                if !(e.kind is .Unavailable) { fail move e }
+                wall_only("GPU timestamp readback unavailable (${e.message})")?
+            }
+        }
+    } else {
+        wall_only("GPU timestamp queries unavailable on this device")?
+    }
     std.sys.Stdio.write_out("peak ${number(peak)} rpm  ${number(initial_turns-rig.turns)} turns  extracted ${number((rig.energy-initial_energy)*0.001)} kJ\n")?
 }

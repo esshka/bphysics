@@ -2,13 +2,14 @@ SHELL := /bin/bash
 BLOOD ?= blood
 ARGS ?=
 TICKS ?= 480
+SLOW_TIMEOUT ?= 1800
 WIDTH ?= 1600
 HEIGHT ?= 900
 VIDEO_FRAMES ?= 540
 VIDEO ?= out/bphysics-1m.mp4
 APP = build/bphysics.app/Contents
 
-.PHONY: all run check test bench audit app bundle snapshot video icon mac-app preview site-media web release-check
+.PHONY: all run check test test-slow bench audit app bundle snapshot video icon mac-app preview site-media web release-check
 .NOTPARALLEL:
 all: build/sluice
 
@@ -24,7 +25,12 @@ check:
 	$(BLOOD) lint pkg apps
 
 test:
-	$(BLOOD) test pkg/bphysics/units_tests.blood pkg/bphysics-gpu/contact_tests.blood pkg/bphysics-gpu/transfer_tests.blood pkg/bphysics-gpu/terrain_tests.blood --release
+	$(BLOOD) test pkg/bphysics/units_tests.blood pkg/bphysics-gpu/contact_tests.blood \
+		pkg/bphysics-gpu/transfer_tests.blood pkg/bphysics-gpu/terrain_tests.blood \
+		pkg/bphysics-gpu/tile_tests.blood apps/sluice/benchmark_tests.blood --release --skip-tag slow
+
+test-slow:
+	$(BLOOD) test apps/sluice/benchmark_tests.blood --release --tag slow --timeout $(SLOW_TIMEOUT) --show-output
 
 bench: all
 	./build/sluice --benchmark --frames $(TICKS) --width $(WIDTH) --height $(HEIGHT) $(ARGS)

@@ -142,7 +142,7 @@ The packages share one [SemVer](CHANGELOG.md) version. They reach the graphics d
 
 ```sh
 git submodule add https://github.com/esshka/bphysics vendor/bphysics
-git -C vendor/bphysics checkout v0.2.1
+git -C vendor/bphysics checkout v0.2.2
 git add vendor/bphysics
 git submodule update --init --recursive
 ```
@@ -174,7 +174,7 @@ Package {
 | [sluice](apps/sluice) | Rigid mechanism, reservoir, native window, instruments and capture |
 | [sluice-web](apps/sluice-web) | Entry point of the sluice as a WebAssembly module for the live page |
 | [shaders](apps/sluice/shaders) | Typed bnaga builders for shadows, filtered water depth, normals, foam and refraction |
-| [vendor](vendor/README.md) | bcompute v0.2.1 as a submodule, with bgpu and bnaga inside, and pinned bbox3d sources |
+| [vendor](vendor/README.md) | [bcompute 0.2.3](https://github.com/esshka/bcompute/releases/tag/v0.2.3), including bgpu and bnaga, and pinned bbox3d sources |
 | [site](site) | Static GitHub Pages site with the comparison player, recorded measurements and the live page |
 
 To publish a new version or update bcompute, see [Releasing](docs/releasing.md).
@@ -182,7 +182,8 @@ To publish a new version or update bcompute, see [Releasing](docs/releasing.md).
 ## Verification and limits
 
 - `make check` checks the workspace and lints the first-party code.
-- `make test` checks SI conversion, an off-centre GPU impact, including reset and delayed impulse delivery, and particle IDs under record sorting.
+- `make test` checks SI conversion, delayed contact and reset, terrain edits, particle IDs under sorting, pump and drain transfers, and queue synchronization on cached snapshots. It includes synthetic timestamp checks and a one-frame GPU run with timestamps disabled.
+- `make test-slow` runs the full wall-only GPU matrix (1, 1,024, 1,025 and 2,048 frames at 1M and 250k particles) and checks all 1,024 completion intervals across two query sets on timestamp-capable hardware. The timeout is 1,800 seconds per test. Override it with `make test-slow SLOW_TIMEOUT=3600` on slower devices.
 - The coupling currently supports water and up to 64 collider proxies per session. The static field is baked. The default reaction delay is two ticks, about 33 ms.
 - Water uses a reduced bulk modulus. Relative volume is bounded to 0.5–1.5 and velocity components to ±12 m/s. See [physical assumptions and limits](docs/integration.md#geometry-and-limits).
 

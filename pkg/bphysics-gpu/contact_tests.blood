@@ -42,3 +42,40 @@ test "delayed off-centre contact balances horizontal momentum and reset forgets 
         bcompute_gpu.wait(d)?
     } }
 }
+
+@tag("gpu")
+test "a cached snapshot completes work submitted since the previous read" {
+    provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null } {
+        let instance = bgpu.Instance.new()
+        defer instance.close()
+        let adapter = instance.request_adapter()?
+        defer adapter.close()
+        let d = adapter.request_device()?
+        defer d.close()
+        d.keep_errors()
+        let l = bphysics.Liquid.new(bphysics.Water { side: 18, particles: 1, reference_volume: 0.003, bulk: 1.0 }, .Fixed)?
+        let w = bbox3d.World.new(bbox3d.WorldDef {})?
+        let id = w.create_body(bbox3d.BodyDef {})?
+        let wall = bphysics.Collider { body: id, half: bbox3d.Vec3.new(0.1, 0.1, 0.1) }
+        let pos = l.to_world(bbox3d.Vec3.new(8.0, 9.0, 9.0))
+        let s = System.open(d, l, [l.particle(pos, bbox3d.Vec3.ZERO)], .None, [wall])?
+        defer s.close()
+        let first = s.snapshot()?
+        let submissions = s.fluid.readback_stats().submissions
+
+        // The map only completes on a device poll, independent of GPU speed.
+        let scope = bgpu.Scope.new()
+        defer scope.close(d)
+        let marker = scope.keep(d.create_buffer(size: 4, usage: bgpu_types.BufferUsages.MAP_READ | bgpu_types.BufferUsages.COPY_DST))
+        let encoder = d.create_command_encoder()
+        encoder.clear_buffer(marker)
+        encoder.map_buffer_on_submit(marker, .Read)
+        let _ = bcompute_gpu.submit(d, move encoder)?
+        defer d.unmap(marker)
+        assert d.map_status(marker) is .Pending
+        let second = s.snapshot()?
+        assert d.map_status(marker) is .Mapped(.Read)
+        assert s.fluid.readback_stats().submissions == submissions
+        assert second[0].x == first[0].x
+    } }
+}
