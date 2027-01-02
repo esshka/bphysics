@@ -5,11 +5,15 @@ All notable changes for users of the packages in `pkg/`. They share one version.
 Versions follow [SemVer](https://semver.org). While the major version is 0, a breaking change
 raises the minor number and everything else raises the patch number.
 
-## [0.2.2] - Unreleased
+## [0.2.2] - 2027-01-02
 
 ### Added
 
 - `System.tile_layout()` reports the transfer layout selected for the device, including workgroup storage and any fallback.
+
+### Changed
+
+- Updated bcompute to [0.2.3](https://github.com/esshka/bcompute/releases/tag/v0.2.3). Repeated `System.snapshot()` calls reuse cached particle data and still wait for work submitted to the same queue.
 
 ### Fixed
 

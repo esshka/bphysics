@@ -1,6 +1,6 @@
 # Vendored sources
 
-- [bcompute](https://github.com/esshka/bcompute) is temporarily pinned to [PR #12](https://github.com/esshka/bcompute/pull/12) at `b763e30d82316fd83917060db2b1758e22b2e72b` for testing. It supplies bcompute,
+- [bcompute 0.2.3](https://github.com/esshka/bcompute/releases/tag/v0.2.3) is pinned at `2d1975b685c997733e7d16073cb85ae5a515ad64`. It supplies bcompute,
   bcompute-gpu, mpm and mpm-gpu, and the [bgpu and bnaga sources](bcompute/vendor/README.md) they share.
   Change mpm there, tag a release, then move the submodule to the tag.
 - bbox3d is the runtime of [Joseluk/bbox3d](https://github.com/Joseluk/bbox3d/tree/16ed1bce7accd2f0bc38b3532af1faf3930b14ff/pkg/bbox3d)
